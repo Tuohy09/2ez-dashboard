@@ -1,3 +1,4 @@
+import { chooseAppearance } from './appearance.mjs';
 import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
@@ -59,7 +60,7 @@ try {
   failure = 401; await button('Refresh folder').click(); await button('Sign in to File Browser').waitFor(); failure = 0;
   await button('Explore the five views with sample files').click(); await page.getByRole('heading', { name: /^Awake/ }).waitFor(); await page.getByText('Sample files', { exact: true }).waitFor();
   for (const theme of ['Light', 'Dark', 'OLED']) {
-    await page.setViewportSize({ width: 1680, height: 1120 }); await page.locator('.nav-sidebar').getByRole('button', { name: theme, exact: true }).click();
+    await page.setViewportSize({ width: 1680, height: 1120 }); await chooseAppearance(page, theme);
     for (const view of ['Explorer', 'Gallery', 'Columns', 'Compact', 'Split view']) {
       await button(view).click();
       for (const width of [1680, 1024, 768, 600, 390, 320]) {

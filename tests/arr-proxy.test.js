@@ -121,7 +121,8 @@ test('interactive search uses exact episode, season and movie queries and hides 
     const response = await request('releases', 'POST', data); assert.equal(response.status, 200)
     const result = await response.json(), row = result.records[0]
     assert.match(row.token, /^[\da-f-]{36}$/); assert.equal(row.quality, 'WEB-1080p'); assert.equal(row.downloadAllowed, true); assert.equal(row.rejected, true)
-    assert.deepEqual(row.rejections, ['Existing file is better']); assert.equal(row.seeders, 42); assert.doesNotMatch(JSON.stringify(result), /private|apikey|guid|downloadUrl|magnet/)
+    assert.deepEqual(row.rejections, ['Existing file is better']); assert.equal(row.seeders, 42); assert.equal(row.customFormatScore, 5)
+    assert.doesNotMatch(JSON.stringify(result), /private|apikey|guid|downloadUrl|magnet/)
     assert.equal(calls[0].url, `http://${service}.test/${service}/api/v3/release?${service === 'sonarr' ? 'episodeId=11' : 'movieId=9'}`)
     assert.equal(calls[0].options.method, 'GET', 'Interactive lookup does not queue a download')
     if (service === 'sonarr') {
@@ -176,4 +177,158 @@ test('concurrent grabs of the same release do not duplicate the upstream downloa
   await began
   const second = await request('grab', 'POST', payload); assert.equal(second.status, 409)
   complete(); assert.equal((await first).status, 200); assert.equal(grabs, 1)
+})
+
+test('torrent queues match case-insensitive hashes across pages and forward the native removal options', async t => {
+  const hash = 'ab'.repeat(20)
+  for (const service of ['sonarr', 'radarr']) {
+    const deletes = []
+    const score = service === 'sonarr' ? 0 : -25
+    const titleId = service === 'sonarr' ? 'seriesId' : 'movieId'
+    const importState = { status: 'completed', trackedDownloadState: 'importPending', trackedDownloadStatus: 'warning' }
+    let records = [
+      { id: 7, downloadId: hash.toUpperCase(), protocol: 'torrent', [titleId]: 5, customFormatScore: score, secret: 'hidden',
+        ...importState, statusMessages: [{ title: 'Release name', messages: ['No eligible files', ''] }] },
+      { id: 8, downloadId: hash, protocol: 'torrent', customFormatScore: 0,
+        ...importState, statusMessages: [{ messages: ['No eligible files'] }, { title: 'Check remote path mapping' }], errorMessage: 'Import failed' },
+    ]
+    const request = await fixture(t, service, async (url, options) => {
+      const { pathname, searchParams } = new URL(url)
+      if (options.method === 'DELETE') {
+        deletes.push({ id: Number(pathname.split('/').at(-1)), flags: Object.fromEntries(searchParams) })
+        records = []
+        return new Response(null, { status: service === 'sonarr' ? 204 : 200 })
+      }
+      if (pathname.endsWith('/history')) {
+        assert.equal(searchParams.get('downloadId').toLowerCase(), hash)
+        assert.equal(searchParams.get('eventType'), '1')
+        return Response.json({ records: [{ downloadId: hash.toUpperCase(), eventType: 'grabbed' }] })
+      }
+      const all = [{ id: 1, protocol: 'usenet', downloadId: 'aa'.repeat(20) }, ...records]
+      const page = Number(searchParams.get('page'))
+      return Response.json({ pageSize: 1, totalRecords: all.length, records: all.slice(page - 1, page) })
+    })
+    assert.deepEqual(await (await request('queue/torrents')).json(), {
+      hashes: [hash], scores: { [hash]: score },
+      imports: { [hash]: { ...importState, canImport: true, messages: ['No eligible files', 'Import failed', 'Check remote path mapping'] } },
+    })
+    const endpoint = `queue/torrents/${hash}`
+    assert.equal((await request(endpoint, 'DELETE', { action: 'remove', queueId: 1 })).status, 400)
+    assert.equal((await request(endpoint, 'DELETE', { action: 'remove' }, { Origin: 'https://foreign.test' })).status, 403)
+    const retry = service === 'sonarr'
+    assert.deepEqual(await (await request(endpoint, 'DELETE', { action: retry ? 'block-and-search' : 'remove' })).json(), { success: true })
+    assert.deepEqual(deletes, [{ id: 7, flags: { removeFromClient: 'true', blocklist: String(retry), skipRedownload: String(!retry), changeCategory: 'false' } }])
+    assert.deepEqual(await (await request('queue/torrents')).json(), { hashes: [], scores: {}, imports: {} })
+    assert.equal((await request(endpoint, 'DELETE', { action: 'remove' })).status, 409)
+    assert.equal(deletes.length, 1)
+  }
+})
+
+test('torrent history returns only scores for exact grabs and caches lookups', async t => {
+  const seeded = 'ab'.repeat(20), unmatched = 'cd'.repeat(20), unavailable = 'ef'.repeat(20)
+  const calls = []
+  const request = await fixture(t, 'radarr', async url => {
+    const { pathname, searchParams } = new URL(url)
+    assert.ok(pathname.endsWith('/history'))
+    assert.equal(searchParams.get('eventType'), '1')
+    const hash = searchParams.get('downloadId')
+    calls.push(hash)
+    if (hash === unavailable.toUpperCase()) return Response.json({}, { status: 500 })
+    return Response.json({ records: [{ downloadId: seeded.toUpperCase(), eventType: 'grabbed', customFormatScore: 125, data: { url: 'private' } }] })
+  })
+  const endpoint = `history/torrent-scores?hashes=${seeded},${seeded.toUpperCase()},${unmatched},${unavailable}`
+  const expected = { scores: { [seeded]: 125, [unmatched]: null } }
+  assert.deepEqual(await (await request(endpoint)).json(), expected)
+  assert.deepEqual(await (await request(endpoint)).json(), expected)
+  assert.deepEqual(calls, [seeded.toUpperCase(), unmatched.toUpperCase(), unavailable.toUpperCase(), unavailable.toUpperCase()])
+  assert.equal((await request('history/torrent-scores?hashes=invalid')).status, 400)
+})
+
+test('manual import submits only selected eligible files from the same completed download', async t => {
+  const hash = 'a'.repeat(40)
+  for (const service of ['sonarr', 'radarr']) {
+    const tv = service === 'sonarr'
+    const title = { id: 4, title: 'Example title', year: 2026 }
+    const match = tv ? { series: title, episodes: [{ id: 11, seasonNumber: 1, episodeNumber: 2 }], releaseType: 'singleEpisode' } : { movie: title }
+    const video = { ...match, path: '/downloads/episode.mkv', size: 20, downloadId: hash.toUpperCase(),
+      quality: { quality: { id: 3, name: 'HDTV-1080p' } }, languages: [{ id: 1, name: 'English' }], rejections: [] }
+    const alternate = { ...video, path: '/downloads/alternate.mkv' }
+    let candidates = [video, alternate,
+      { ...video, path: '/downloads/bad.mkv', rejections: [{ reason: 'Sample file' }] },
+      { ...video, path: '/downloads/installer.exe' },
+      { ...video, path: '/other/movie.mkv', downloadId: 'b'.repeat(40) }]
+    let queueStatus = 'downloading'
+    let commandStatus = 'queued'
+    const commands = []
+    const request = await fixture(t, service, async (url, options) => {
+      const { pathname, searchParams } = new URL(url)
+      if (pathname.endsWith('/queue')) return Response.json({ totalRecords: 1, records: [
+        { id: 1, protocol: 'torrent', status: queueStatus, downloadId: hash.toUpperCase(), [tv ? 'seriesId' : 'movieId']: 4 },
+      ] })
+      if (pathname.endsWith('/manualimport')) {
+        assert.deepEqual(Object.fromEntries(searchParams), { downloadId: hash.toUpperCase(), filterExistingFiles: 'false' })
+        return Response.json(candidates)
+      }
+      if (pathname.endsWith('/command/77')) return Response.json({ id: 77, status: commandStatus })
+      if (pathname.endsWith('/command') && options.method === 'POST') {
+        commands.push(JSON.parse(options.body))
+        return Response.json({ id: 77, status: 'queued' })
+      }
+      assert.fail(`Unexpected upstream call ${url}`)
+    })
+    const endpoint = `queue/torrents/${hash}/import`
+    assert.equal((await request(endpoint)).status, 409)
+    queueStatus = 'completed'
+    const { records } = await (await request(endpoint)).json()
+    assert.deepEqual(records.map(row => row.name), ['episode.mkv', 'alternate.mkv', 'bad.mkv', 'installer.exe'])
+    assert.equal(records[0].path, undefined)
+    assert.deepEqual(records[2].reasons, ['Sample file'])
+    assert.deepEqual(records[3].reasons, ['This file is not a video.'])
+    const fileIds = [records[0].id]
+    assert.equal((await request(endpoint, 'POST', { fileIds, path: '/other/file' })).status, 400)
+    assert.equal((await request(endpoint, 'POST', { fileIds }, { Origin: 'https://foreign.test' })).status, 403)
+    assert.equal((await request(endpoint, 'POST', { fileIds: [records[2].id] })).status, 409)
+    assert.equal((await request(endpoint, 'POST', { fileIds: [records[3].id] })).status, 409)
+    assert.equal((await request(endpoint, 'POST', { fileIds: [records[0].id, records[1].id] })).status, 400)
+    candidates = [{ ...video, size: 21 }, ...candidates.slice(1)]
+    assert.equal((await request(endpoint, 'POST', { fileIds })).status, 409)
+    candidates = [video, ...candidates.slice(1)]
+    assert.equal(commands.length, 0)
+
+    assert.equal((await request(endpoint, 'POST', { fileIds })).status, 202)
+    assert.equal((await request(endpoint, 'POST', { fileIds })).status, 200)
+    assert.equal((await request(`queue/torrents/${hash}`, 'DELETE', { action: 'remove' })).status, 409)
+    assert.deepEqual(commands, [{ name: 'ManualImport', importMode: 'copy', files: [{
+      path: video.path, downloadId: hash.toUpperCase(), quality: video.quality, languages: video.languages,
+      ...(tv ? { seriesId: 4, episodeIds: [11], releaseType: 'singleEpisode' } : { movieId: 4 }),
+    }] }])
+    commandStatus = 'completed'
+    assert.deepEqual(await (await request(`${endpoint}/status`)).json(), { command: { id: 77, status: 'completed' } })
+  }
+})
+
+test('block and search keeps torrents with no grab history and rejects concurrent removals', async t => {
+  const hash = 'a'.repeat(40)
+  let releaseHistory, startedHistory, deletes = 0
+  const historyStarted = new Promise(resolve => { startedHistory = resolve })
+  const request = await fixture(t, 'sonarr', async (url, options) => {
+    if (options.method === 'DELETE') { deletes++; return new Response(null, { status: 204 }) }
+    if (new URL(url).pathname.endsWith('/history')) {
+      startedHistory()
+      await new Promise(resolve => { releaseHistory = resolve })
+      return Response.json({ records: [] })
+    }
+    return Response.json({ totalRecords: 1, records: [{ id: 1, downloadId: hash, protocol: 'torrent' }] })
+  })
+  const endpoint = `queue/torrents/${hash}`
+  const first = request(endpoint, 'DELETE', { action: 'block-and-search' })
+  await historyStarted
+  assert.equal((await request(endpoint, 'DELETE', { action: 'remove' })).status, 409)
+  releaseHistory()
+  const response = await first
+  assert.equal(response.status, 409)
+  assert.match((await response.json()).error, /no grab history/)
+  assert.equal(deletes, 0)
+  assert.equal((await request(endpoint, 'DELETE', { action: 'remove' })).status, 200)
+  assert.equal(deletes, 1)
 })

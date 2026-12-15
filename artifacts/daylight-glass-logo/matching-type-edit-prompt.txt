@@ -1,0 +1,10 @@
+Tool: built-in image_gen
+Edit target: 2ez-dashboard-daylight-glass-logo.png
+Requested change: match Dashboard lettering to the 2ez wordmark.
+Status: logo concept; dashboard application unchanged.
+
+Final letter correction (verbatim):
+undefined
+
+Prompt (verbatim):
+Edit only the word "Dashboard" in this exact 2ez Dashboard logo so its lettering matches the custom 2ez wordmark above it. Preserve everything else exactly: the large 2ez glyphs, colors, position, glass tile shape and highlights, border, ink-blue background, spacing and square composition. Dashboard must use the SAME rounded, heavy, bubbly geometric letterform style as the main 2ez lettering: thick strokes, softly rounded outer corners and terminals, full rounded bowls, smooth substantial forms, upright ExtraBold proportions. In particular its lowercase e should visibly match the custom rounded e above, scaled down. Give Dashboard the same pale blue-white satin-glass face and gentle top-lit dimensional finish as the ez letters, including matching restrained soft highlights and tiny bounded shadows. It should look like both lines were designed together as one logo. Keep "Dashboard" spelled exactly, title case, on ONE centered line beneath 2ez, subordinate in size, within the existing text width and safe margins. Do not use generic standard medium-weight text; the change needs to be visibly bolder and rounder. No italic letters, no neon, no chrome, no new symbols, no new text, no background changes.

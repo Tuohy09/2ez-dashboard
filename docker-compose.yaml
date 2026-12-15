@@ -28,6 +28,9 @@ services:
       TERMINAL_USER: root
       FILE_BROWSER_SESSION_FILE: /var/lib/2ez-files/sessions.json
       FILE_BROWSER_BASE: ${FILE_BROWSER_BASE:-https://2ez.dinosaur-banana.ts.net:8084}
+      PC_COMMAND_SESSION_FILE: /var/lib/2ez-pc/sessions.json
+      PC_COMMAND_BASE: ${PC_COMMAND_BASE:-http://127.0.0.1:3081}
+      PC_COMMAND_ORIGIN: ${PC_COMMAND_ORIGIN:-https://2ez.dinosaur-banana.ts.net:8443}
       UNMANIC_BASE: ${UNMANIC_BASE:-http://127.0.0.1:8888/unmanic}
       SONARR_BASE: ${SONARR_BASE:-http://127.0.0.1:8989/sonarr}
       SONARR_API_KEY: ${SONARR_API_KEY:-}
@@ -39,6 +42,7 @@ services:
       STACKS_DIR: /opt/stacks
       STACK_HOST_ROOT: /host-root
     volumes:
+      - pc-command-sessions:/var/lib/2ez-pc
       - file-browser-sessions:/var/lib/2ez-files
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
@@ -50,4 +54,5 @@ services:
       - /opt/stacks:/opt/stacks
 
 volumes:
+  pc-command-sessions:
   file-browser-sessions:

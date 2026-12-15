@@ -1,0 +1,61 @@
+{
+  "url": "https://2ez.dinosaur-banana.ts.net",
+  "time": "2026-10-22T08:51:56.570Z",
+  "brand": {
+    "src": "/logo-daylight-glass-v1.png",
+    "width": 512,
+    "height": 512
+  },
+  "icons": [
+    {
+      "rel": "icon",
+      "url": "/favicon-daylight-glass-v1-32.png",
+      "sizes": "32x32"
+    },
+    {
+      "rel": "icon",
+      "url": "/favicon-daylight-glass-v1-48.png",
+      "sizes": "48x48"
+    },
+    {
+      "rel": "apple-touch-icon",
+      "url": "/apple-touch-icon-daylight-glass-v1.png",
+      "sizes": "180x180"
+    }
+  ],
+  "manifest": {
+    "id": "/",
+    "name": "2ez Dashboard",
+    "short_name": "2ez Dashboard",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#141923",
+    "theme_color": "#141923",
+    "icons": [
+      {
+        "src": "/icon-daylight-glass-v1-192.png",
+        "sizes": "192x192",
+        "type": "image/png",
+        "purpose": "any"
+      },
+      {
+        "src": "/icon-daylight-glass-v1-512.png",
+        "sizes": "512x512",
+        "type": "image/png",
+        "purpose": "any"
+      }
+    ]
+  },
+  "checks": [
+    "PNG icon responses and exact 32/48/180/192/512 dimensions",
+    "manifest JSON MIME and standalone metadata",
+    "sidebar and Settings brand image decode",
+    "brand button returns Home",
+    "favicon remains selected after React navigation",
+    "responsive 320–1536px overflow",
+    "refresh inventory includes manifest and new icons",
+    "no browser runtime errors"
+  ],
+  "limit": "Home Screen icon refresh on a previously installed iPhone app still depends on iOS; no physical iPhone was used."
+}

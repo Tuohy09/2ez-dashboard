@@ -3,6 +3,8 @@ import express from 'express'
 // Fixed read-only widget requests. Service credentials never enter browser bundles.
 export function createWidgetProxy({ env = process.env, fetcher = fetch } = {}) {
   const router = express.Router(), cache = new Map(), pending = new Map()
+  let revision = 0
+  router.clearCache = () => { revision++; cache.clear(); pending.clear() }
   const routes = {
     '/jellyfin/sessions': { base: 'JELLYFIN_BASE', fallback: 'http://127.0.0.1:8096/jellyfin', path: '/Sessions', credential: 'JELLYFIN_API_KEY', ttl: 10000, kind: 'jellyfin' },
     '/jellyfin/counts': { base: 'JELLYFIN_BASE', fallback: 'http://127.0.0.1:8096/jellyfin', path: '/Items/Counts', credential: 'JELLYFIN_API_KEY', ttl: 60000, kind: 'jellyfin' },
@@ -19,18 +21,22 @@ export function createWidgetProxy({ env = process.env, fetcher = fetch } = {}) {
     try {
       let entry = cache.get(req.path)
       if (!entry || Date.now() - entry.time >= route.ttl) {
-        if (!pending.has(req.path)) pending.set(req.path, (async () => {
-          const url = new URL((env[route.base] || route.fallback).replace(/\/$/, '') + route.path)
-          const headers = { Accept: 'application/json' }
-          if (route.kind === 'jellyfin') headers['X-Emby-Token'] = env[route.credential]
-          if (route.kind === 'speedtest') headers.Authorization = `Bearer ${env[route.credential]}`
-          if (route.kind === 'navidrome') url.search = new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(env[route.credential])), ...route.query }).toString()
-          const response = await fetcher(url, { headers, redirect: 'error', signal: AbortSignal.timeout(8000) })
-          if (!response.ok) throw Object.assign(new Error('Widget service unavailable.'), { status: [401, 403].includes(response.status) ? 403 : 502 })
-          const value = { data: await response.json(), time: Date.now() }
-          cache.set(req.path, value)
-          return value
-        })().finally(() => pending.delete(req.path)))
+        if (!pending.has(req.path)) {
+          const version = revision
+          const request = (async () => {
+            const url = new URL((env[route.base] || route.fallback).replace(/\/$/, '') + route.path)
+            const headers = { Accept: 'application/json' }
+            if (route.kind === 'jellyfin') headers['X-Emby-Token'] = env[route.credential]
+            if (route.kind === 'speedtest') headers.Authorization = `Bearer ${env[route.credential]}`
+            if (route.kind === 'navidrome') url.search = new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(env[route.credential])), ...route.query }).toString()
+            const response = await fetcher(url, { headers, redirect: 'error', signal: AbortSignal.timeout(8000) })
+            if (!response.ok) throw Object.assign(new Error('Widget service unavailable.'), { status: [401, 403].includes(response.status) ? 403 : 502 })
+            const value = { data: await response.json(), time: Date.now() }
+            if (version === revision) cache.set(req.path, value)
+            return value
+          })().finally(() => { if (pending.get(req.path) === request) pending.delete(req.path) })
+          pending.set(req.path, request)
+        }
         entry = await pending.get(req.path)
       }
       res.json(entry.data)

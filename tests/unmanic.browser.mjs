@@ -1,3 +1,4 @@
+import { chooseAppearance } from './appearance.mjs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -46,7 +47,7 @@ try {
   await page.goto(process.env.DASHBOARD_TEST_URL || 'http://127.0.0.1:5173');
   await page.locator('.nav-item').filter({ hasText: /^Unmanic$/ }).click();
   await button('Big Buck Bunny.mkv').waitFor();
-  await page.locator('.nav-footer').getByRole('button', { name: 'Dark', exact: true }).click();
+  await chooseAppearance(page, 'Dark');
   await button('Big Buck Bunny.mkv').click();
   await page.getByRole('region', { name: 'Selected Unmanic item' }).waitFor();
   await page.getByRole('tab', { name: 'Logs', exact: true }).click(); await page.getByText('frame=100 speed=1.8x', { exact: false }).waitFor();
@@ -75,7 +76,7 @@ try {
   await nav('Libraries').click(); await button('Movies').click(); await page.getByRole('region', { name: 'Selected Unmanic item' }).waitFor(); assert.ok((await page.locator('.um-detail').textContent()).includes('/library/movies'));
   await nav('Workers').click(); await button('Worker 1').waitFor();
   for (const mode of ['Light', 'Dark', 'OLED']) {
-    await page.locator('.nav-footer').getByRole('button', { name: mode, exact: true }).click();
+    await chooseAppearance(page, mode);
     for (const width of [1920, 1440, 768, 390, 320]) { await page.setViewportSize({ width, height: 1080 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${mode} workspace overflow ${width}`); }
     await page.setViewportSize({ width: 1920, height: 1080 });
   }
@@ -90,7 +91,7 @@ try {
   fail = false; queue = []; await button('Retry').click(); await page.getByText('The queue is clear. Add a file or scan your libraries.', { exact: true }).waitFor();
   assert.equal(await page.getByText('Downloads & Transcodes', { exact: true }).count(), 0);
   await page.locator('.nav-item').filter({ hasText: /^Home$/ }).click(); await button('Open Unmanic').click(); await page.locator('.um-page').waitFor();
-  await page.locator('.nav-item').filter({ hasText: /^Home$/ }).click(); await button('Open qBittorrent').click(); await page.locator('.qb-page:not(.um-page)').waitFor();
+  await page.locator('.nav-item').filter({ hasText: /^Home$/ }).click(); await button('View downloads').click(); await page.locator('.qb-page:not(.um-page)').waitFor();
   await page.setViewportSize({ width: 390, height: 844 }); await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'qBittorrent', exact: true }).click();
   await button('More').click(); assert.equal(await page.locator('.mobile-more').getByText('Downloads & Transcodes', { exact: true }).count(), 0); await page.locator('.mobile-more').getByRole('button', { name: 'Unmanic', exact: true }).click(); await page.locator('.um-page').waitFor();
   assert.equal(page.context().pages().length, 1, 'Direct links open native pages');

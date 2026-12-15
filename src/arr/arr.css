@@ -31,7 +31,8 @@
 .arr-library-labels { padding: 16px 24px; background: var(--bg); border-top: 1px solid var(--card-border); color: var(--text-dim); font: 9px var(--mono); letter-spacing: 1px; }
 .arr-library-item { border-top: 1px solid var(--card-border); }
 .arr-title-row { width: 100%; padding: 16px 24px; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
-.arr-title-row:hover { background: var(--bg); }
+@media (hover: hover) and (pointer: fine) {
+.arr-title-row:hover { background: var(--bg); } }
 .arr-library-item.expanded > .arr-title-row { background: var(--accent-dim); }
 .arr-title-cell { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .arr-title-cell > span:last-child { min-width: 0; }
@@ -95,7 +96,8 @@
 .arr-lookup-form label { flex: 1; margin-bottom: 0; min-width: 0; }
 .arr-lookup-results { max-height: 480px; overflow-y: auto; }
 .arr-lookup-result { display: block; width: 100%; text-align: left; padding: 16px 0; background: transparent; border: 0; border-top: 1px solid var(--card-border); color: var(--text); cursor: pointer; }
-.arr-lookup-result:hover { background: var(--bg); }
+@media (hover: hover) and (pointer: fine) {
+.arr-lookup-result:hover { background: var(--bg); } }
 .arr-lookup-result strong { font: 700 14px/1.6 var(--font); }
 .arr-lookup-result p { font: 11px/1.8 var(--font); color: var(--text-dim); margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .arr-add-title { font: 700 20px/1.6 var(--font); margin-top: 16px; }

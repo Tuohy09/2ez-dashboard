@@ -1,10 +1,10 @@
-node_modules
-eslint.config.js
-README.md
-.git
-.env
-.env.*
-artifacts
-tests
-docs
-dist
+# Send only the inputs consumed by the frontend and runtime stages.
+**
+!/*.js
+!package.json
+!package-lock.json
+!index.html
+!src/
+!src/**
+!public/
+!public/**

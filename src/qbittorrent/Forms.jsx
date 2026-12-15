@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { serviceName } from '../arr/api';
 import Modal from './Modal';
 import { qbtRequest, modern } from './api';
 
@@ -28,9 +29,13 @@ export function AddTorrent({ categories, version, onClose, onDone }) {
   </fieldset></form></Modal>;
 }
 
-export function ActionForm({ operation, onClose, onSubmit, busy, error, categories }) {
+export function ActionForm({ operation, onClose, onSubmit, busy, error, categories, linkedServices }) {
   const { kind, torrents } = operation;
   const one = torrents[0];
+  const [removal, setRemoval] = useState('');
+  const [service, queueAction] = removal.split('/');
+  const retry = queueAction === 'block-and-search';
+  const unavailable = service && !linkedServices.includes(service);
   const titles = { delete: 'Remove torrents', rename: 'Rename torrent', location: 'Change save location', category: 'Set category', addTags: 'Add tags', removeTags: 'Remove tags', limits: 'Torrent limits', addTrackers: 'Add trackers', editTracker: 'Edit tracker', removeTracker: 'Remove tracker', renameFile: 'Rename file', addPeers: 'Add peers' };
   async function submit(event) {
     event.preventDefault();
@@ -38,12 +43,24 @@ export function ActionForm({ operation, onClose, onSubmit, busy, error, categori
     const data = Object.fromEntries(form);
     if (kind === 'delete') data.deleteFiles = form.get('deleteFiles') === 'on';
     if (kind === 'limits') { data.downloadLimit = Math.round(Number(data.downloadLimit) * 1024); data.uploadLimit = Math.round(Number(data.uploadLimit) * 1024); }
-    onSubmit(data);
+    if (!unavailable) onSubmit(data, service ? { service, action: queueAction } : null);
   }
   return <Modal title={titles[kind]} onClose={onClose} busy={busy}><form onSubmit={submit}><fieldset disabled={busy}>
     <p className="qb-modal-description">{torrents.length === 1 ? one.name : `${torrents.length} selected torrents`}</p>
     {torrents.length > 1 && <ul className="qb-targets">{torrents.map(torrent => <li key={torrent.hash}>{torrent.name}</li>)}</ul>}
-    {kind === 'delete' && <><p>Remove these torrents from qBittorrent. Downloaded files are kept unless you select the option below.</p><label className="qb-check qb-danger"><input type="checkbox" name="deleteFiles" />Also permanently delete downloaded files</label></>}
+    {kind === 'delete' && <>
+      {(linkedServices.length > 0 || service) && <label>Removal option<select value={removal} onChange={event => setRemoval(event.target.value)}>
+        <option value="">Remove from qBittorrent</option>
+        {linkedServices.map(id => <optgroup key={id} label={serviceName(id)}>
+          <option value={`${id}/remove`}>Remove via {serviceName(id)}</option>
+          <option value={`${id}/block-and-search`}>Block and search again via {serviceName(id)}</option>
+        </optgroup>)}
+        {unavailable && <option value={removal} disabled>{serviceName(service)} queue action unavailable</option>}
+      </select></label>}
+      {service ? <p className="qb-form-note" role={unavailable ? 'status' : undefined}>
+        {unavailable ? 'This queue action is unavailable. Wait for the queue to sync or choose another option.' : `${serviceName(service)} will remove the torrent and permanently delete its downloaded files.`}{retry && !unavailable && ' It will blocklist the release and look for a replacement according to its failed-download settings.'}
+      </p> : <><p>Downloaded files are kept unless you select the option below.</p><label className="qb-check qb-danger"><input type="checkbox" name="deleteFiles" />Also permanently delete downloaded files</label></>}
+    </>}
     {kind === 'rename' && <label>Torrent name<input name="name" defaultValue={one.name} required /></label>}
     {kind === 'location' && <><label>Save location<input name="location" defaultValue={torrents.length === 1 ? one.save_path : ''} required /></label><p className="qb-form-note">qBittorrent will move the downloaded files to this location.</p></>}
     {kind === 'category' && <label>Category<select name="category" defaultValue={one.category}><option value="">Uncategorised</option>{Object.keys(categories).map(name => <option key={name}>{name}</option>)}</select></label>}
@@ -54,7 +71,7 @@ export function ActionForm({ operation, onClose, onSubmit, busy, error, categori
     {kind === 'removeTracker' && <p className="qb-wrap">Remove {operation.url} from this torrent?</p>}
     {kind === 'renameFile' && <label>New file path<input name="newPath" defaultValue={operation.path} required /></label>}
     {kind === 'addPeers' && <label>Peers<input name="peers" placeholder="192.0.2.1:6881|198.51.100.1:6881" required /><span className="qb-form-note">Use IP:port, separated by | for multiple peers.</span></label>}
-    {error && <p className="qb-error" role="alert">{error}</p>}<footer><button type="button" className="qb-button" onClick={onClose}>Cancel</button><button className={`qb-button ${kind === 'delete' || kind === 'removeTracker' ? 'qb-danger' : 'qb-primary'}`}>{busy ? 'Applying…' : kind === 'delete' || kind === 'removeTracker' ? 'Remove' : 'Apply'}</button></footer>
+    {error && <p className="qb-error" role="alert">{error}</p>}<footer><button type="button" className="qb-button" onClick={onClose}>Cancel</button><button disabled={Boolean(unavailable)} className={`qb-button ${kind === 'delete' || kind === 'removeTracker' ? 'qb-danger' : 'qb-primary'}`}>{busy ? 'Applying…' : retry ? 'Block and search again' : kind === 'delete' || kind === 'removeTracker' ? 'Remove' : 'Apply'}</button></footer>
   </fieldset></form></Modal>;
 }
 

@@ -39,9 +39,40 @@ Filesystem usage is sampled asynchronously and cached for 10 seconds; process
 snapshots are shared for 2 seconds. Heavy pages and xterm load on demand.
 Hashed frontend assets are immutable for one year; HTML is revalidated.
 
+Installed iOS web apps use `apple-mobile-web-app-status-bar-style=black-translucent`
+with `viewport-fit=cover` so the header background can reach behind the status
+bar. Existing Home Screen installations made before this setting was added on
+2026-10-22 may retain their original status-bar mode even after reload/relaunch.
+[WebKit issue 316008](https://bugs.webkit.org/show_bug.cgi?id=316008) reports that
+reinstalling the Home Screen app is required in this case. Verify whether the
+user has re-added it before changing CSS again. Removing an installed web app
+can remove its local preferences/session state; preserve needed settings first.
+If a fresh installation still has the strip, obtain the iOS version and inspect
+the actual standalone viewport before claiming the safe-area behavior is fixed.
+
+Settings → Data & assets → Refresh dashboard clears the dashboard's widget,
+Sonarr/Radarr library/settings and filesystem/process response caches. The
+same-origin `POST /dashboard-api/refresh` requires the `X-2ez-refresh: 1` header;
+it returns `Clear-Site-Data: "cache"` and an allowlisted inventory of built
+scripts, styles, fonts and images. The browser deletes dashboard-owned Cache Storage entries (`2ez-dashboard-` prefix),
+fetches every listed asset and the HTML with `cache: reload`, then reloads the
+current screen. This also replaces the page's in-memory data. Cookies, sign-ins,
+appearance, layouts and network history are retained. Existing unsaved Compose
+edits still trigger the browser's leave-page warning. Failed refreshes leave the
+page usable and offer a retry. The static inventory provides an explicit reload
+fallback for browsers that do not implement the cache directive in
+[Clear-Site-Data](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Clear-Site-Data).
+
 Run `npm run lint`, `node --test tests/*.test.js`, `npm run build`, and `npm audit`.
 `docker compose build` now builds the frontend itself using the lockfile, so it
 cannot accidentally ship stale local `dist` files. `docker compose up -d --no-deps
 2ez-dashboard` recreates only the dashboard. `/healthz` and the Docker healthcheck
 verify the HTTP service; connected upstreams have their own status/error states.
 File Browser sessions remain in the existing named volume across replacement.
+
+Gaming PC is integrated through an allowlisted `/pc-api` HTTP/WebSocket proxy.
+`PC_COMMAND_BASE` defaults to the local controller on port 3081;
+`PC_COMMAND_ORIGIN` must match its `APP_ORIGIN`. Its separate login is retained;
+PC sessions are held in memory and require sign-in after either service restarts.
+The `/terminal` host shell and `/pc-api/terminal` gaming-PC SSH shell have separate
+handlers behind one upgrade dispatcher. See [Gaming PC](pc-command-centre.md).

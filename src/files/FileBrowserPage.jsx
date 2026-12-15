@@ -44,9 +44,9 @@ function FilePreview({ item, preview }) {
   if (kind === 'video' && /\.(mp4|webm)$/i.test(item.name)) return preview ? <div className="fb-no-preview"><Icon name="video" size={40} /><p>Video preview</p></div> : <video key={item.path} controls preload="metadata" src={rawURL(item.path, true)} onError={() => setMediaError(true)} />;
   return <div className="fb-no-preview"><Icon name={kind} size={40} /><p>{item.isDir ? 'Open this folder to see its contents.' : 'Download this file to open it.'}</p></div>;
 }
-function Inspector({ item, preview, close, notice, variant }) {
+function Inspector({ item, preview, close, notice, variant, panelRef }) {
   if (!item) return <aside className="fb-inspector fb-inspector-empty"><Icon name="file" size={40} /><h3>A closer look</h3><p>Select a file to see its details and preview.</p></aside>;
-  return <aside className={`fb-inspector${variant === 'gallery' ? ' fb-inspector-gallery' : ''}`} aria-label="File details"><div className="fb-inspector-top"><span className="fb-eyebrow">File details</span><button className="fb-icon-button" onClick={close} aria-label="Close file details"><Icon name="close" size={16} /></button></div><div className="fb-preview"><FilePreview item={item} preview={preview} /></div><div className="fb-inspector-info"><h3>{item.name}</h3><p className="fb-file-path">{item.path}</p><dl><div><dt>Size</dt><dd>{bytes(item.size)}</dd></div><div><dt>Type</dt><dd>{item.name.split('.').pop().toUpperCase()} file</dd></div><div><dt>Modified</dt><dd>{date(item.modified)}</dd></div></dl><div className="fb-detail-actions">{!item.isDir && (preview ? <button className="fb-button fb-primary" onClick={() => notice('Sample file — sign in to download your own files.')}><Icon name="download" size={16} />Download</button> : <a className="fb-button fb-primary" href={rawURL(item.path)} download onClick={() => notice('Download requested. Check your browser’s downloads.')}><Icon name="download" size={16} />Download</a>)}<button className="fb-button" onClick={async () => { try { await navigator.clipboard.writeText(item.path); notice('File path copied.'); } catch { notice(`Copy this path: ${item.path}`); } }}><Icon name="link" size={16} />Copy path</button></div></div></aside>;
+  return <aside ref={panelRef} tabIndex={-1} className={`fb-inspector${variant === 'gallery' ? ' fb-inspector-gallery' : ''}`} aria-label="File details"><div className="fb-inspector-top"><span className="fb-eyebrow">File details</span><button className="fb-icon-button" onClick={close} aria-label="Close file details"><Icon name="close" size={16} /></button></div><div className="fb-preview"><FilePreview item={item} preview={preview} /></div><div className="fb-inspector-info"><h3>{item.name}</h3><p className="fb-file-path">{item.path}</p><dl><div><dt>Size</dt><dd>{bytes(item.size)}</dd></div><div><dt>Type</dt><dd>{item.name.split('.').pop().toUpperCase()} file</dd></div><div><dt>Modified</dt><dd>{date(item.modified)}</dd></div></dl><div className="fb-detail-actions">{!item.isDir && (preview ? <button className="fb-button fb-primary" onClick={() => notice('Sample file — sign in to download your own files.')}><Icon name="download" size={16} />Download</button> : <a className="fb-button fb-primary" href={rawURL(item.path)} download onClick={() => notice('Download requested. Check your browser’s downloads.')}><Icon name="download" size={16} />Download</a>)}<button className="fb-button" onClick={async () => { try { await navigator.clipboard.writeText(item.path); notice('File path copied.'); } catch { notice(`Copy this path: ${item.path}`); } }}><Icon name="link" size={16} />Copy path</button></div></div></aside>;
 }
 function SignIn({ signedIn, onSignIn, preview, onPreview }) {
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
@@ -72,6 +72,8 @@ export default function FileBrowserPage() {
   const [refresh, setRefresh] = useState(0);
   const [pinned, setPinned] = useState(() => { try { const stored = JSON.parse(localStorage.getItem('2ez-files-pins') || '[]'); return Array.isArray(stored) ? stored.filter(value => typeof value === 'string' && value.startsWith('/')).slice(0, 12) : []; } catch { return []; } });
   const searchRef = useRef(null);
+  const inspectorRef = useRef(null);
+  const selectionTrigger = useRef(null);
   useEffect(() => { try { localStorage.setItem('2ez-files-view', view); } catch { /* Browsing still works without storage. */ } }, [view]);
   useEffect(() => { try { localStorage.setItem('2ez-files-pins', JSON.stringify(pinned)); } catch { /* Pins remain usable for this session. */ } }, [pinned]);
   useEffect(() => {
@@ -89,6 +91,17 @@ export default function FileBrowserPage() {
     const focus = event => { if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) { event.preventDefault(); searchRef.current?.focus(); } };
     window.addEventListener('keydown', focus); return () => window.removeEventListener('keydown', focus);
   }, []);
+  function clearSession() {
+    setSession(null);
+    setSelected(null);
+    setListings({});
+    setError(null);
+    setSecondaryError(null);
+    setPath('/');
+    setSecondPath('/');
+    setQuery('');
+    selectionTrigger.current = null;
+  }
   useEffect(() => {
     if (!preview && !session) return;
     const controller = new AbortController();
@@ -105,7 +118,7 @@ export default function FileBrowserPage() {
       }));
       if (controller.signal.aborted) return;
       const fatal = results.find(result => result.error?.status === 401);
-      if (fatal) { setSession(null); setCheckedSession(true); setNotice(fatal.error.message); setListings({}); return; }
+      if (fatal) { clearSession(); setCheckedSession(true); setNotice(fatal.error.message); return; }
       setListings(Object.fromEntries(results.filter(result => !result.error).map(result => [result.current, result.result])));
       setError(results.find(result => result.current === path && result.error) || null);
       setSecondaryError(view === 'split' ? results.find(result => result.current === secondPath && result.error) || null : null);
@@ -121,13 +134,28 @@ export default function FileBrowserPage() {
   const folderCount = current?.items.filter(item => item.isDir).length || 0;
   const fileCount = (current?.items.length || 0) - folderCount;
   const totalBytes = current?.items.reduce((sum, item) => sum + (item.isDir ? 0 : item.size || 0), 0) || 0;
-  const select = item => { setSelected(item); if (window.matchMedia('(max-width: 767px)').matches) requestAnimationFrame(() => document.querySelector('.fb-inspector')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })); };
+  const select = item => {
+    selectionTrigger.current = document.activeElement;
+    setSelected(item);
+    if (window.matchMedia('(max-width: 767px)').matches) requestAnimationFrame(() => {
+      const keyboard = document.documentElement.dataset.input === 'keyboard';
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (keyboard) inspectorRef.current?.focus({ preventScroll: true });
+      inspectorRef.current?.scrollIntoView({ behavior: keyboard || reduced ? 'instant' : 'smooth', block: 'start' });
+    });
+  };
+  const closeInspector = () => {
+    setSelected(null);
+    if (document.documentElement.dataset.input === 'keyboard' && selectionTrigger.current?.isConnected) {
+      selectionTrigger.current.focus();
+    }
+  };
   const list = (rows, open = navigate, compact = view === 'compact') => <FileList items={rows} selected={selected} select={select} open={open} compact={compact} />;
   const empty = <div className="fb-empty"><Icon name={query ? 'search' : 'folder'} size={36} /><h3>{query ? 'No matching files' : 'This folder is empty'}</h3><p>{query ? 'Try a different name or clear your search.' : 'Add files using the full File Browser app.'}</p>{query ? <button className="fb-button" onClick={() => setQuery('')}>Clear search</button> : <a className="fb-button" href={APP_URL} target="_blank" rel="noreferrer">Open File Browser<Icon name="external" size={16} /></a>}</div>;
-  const inspector = <Inspector item={selected} preview={preview} close={() => setSelected(null)} notice={setNotice} variant={view} />;
+  const inspector = <Inspector item={selected} preview={preview} close={closeInspector} panelRef={inspectorRef} notice={setNotice} variant={view} />;
   const ready = preview || session;
   return <section className={`fb-page fb-view-${view}${selected ? ' fb-has-selection' : ''}`} aria-label="File browser">
-    <div className="fb-heading"><div><span className="fb-eyebrow">Storage / File Browser</span><h1>Files, in their place.</h1><p>Browse your homelab. Find what you came for.</p></div><div className="fb-heading-actions">{ready && <span className={`fb-account${preview ? ' fb-sample-account' : ''}`}><i />{preview ? 'Sample files' : session.username}</span>}<a className="fb-button" href={APP_URL} target="_blank" rel="noreferrer">Full File Browser<Icon name="external" size={15} /></a>{session && !preview && <button className="fb-text-button" onClick={async () => { try { await filesRequest('session', { method: 'DELETE' }); setSession(null); setListings({}); setSelected(null); setNotice('Signed out of File Browser.'); } catch (err) { setNotice(err.message); } }}>Sign out</button>}</div></div>
+    <div className="fb-heading"><div><span className="fb-eyebrow">Storage / File Browser</span><h1>Files, in their place.</h1><p>Browse your homelab. Find what you came for.</p></div><div className="fb-heading-actions">{ready && <span className={`fb-account${preview ? ' fb-sample-account' : ''}`}><i />{preview ? 'Sample files' : session.username}</span>}<a className="fb-button" href={APP_URL} target="_blank" rel="noreferrer">Full File Browser<Icon name="external" size={15} /></a>{session && !preview && <button className="fb-text-button" onClick={async () => { try { await filesRequest('session', { method: 'DELETE' }); clearSession(); setNotice('Signed out of File Browser.'); } catch (err) { setNotice(err.message); } }}>Sign out</button>}</div></div>
     <div className="fb-view-picker" role="group" aria-label="File browser layout">{VIEWS.map(item => <button key={item.id} aria-pressed={view === item.id} onClick={() => setView(item.id)} title={item.description}><Icon name={item.icon} size={18} /><span>{item.label}</span></button>)}</div>
     {preview && <div className="fb-preview-notice"><span>Design preview · Sample files, sizes, and artwork</span><button className="fb-text-button" onClick={() => switchPreview(false)}>Browse my files<Icon name="arrow" size={14} /></button></div>}
     {notice && <div className="fb-notice" role="status">{notice}<button className="fb-icon-button" onClick={() => setNotice('')} aria-label="Dismiss message"><Icon name="close" size={16} /></button></div>}

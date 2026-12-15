@@ -23,19 +23,21 @@ export function InspectorDrawer({ children, onClose, label = 'Selected transfer'
   return <dialog ref={ref} className="qb-drawer" aria-label={label} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose(); } }}>{children}</dialog>;
 }
 
-function Progress({ item }) {
+function Progress({ item, importStatuses }) {
   const group = torrentGroup(item);
-  return <><div className={`qb-progress-label qb-${group}`}><span>{stateLabel(item)}</span><span>{percent(item.progress)}</span></div><div className={`qb-progress qb-${group}`}><i style={{ width: percent(item.progress) }} /></div></>;
+  return <><div className={`qb-progress-label qb-${group}`}><span>{stateLabel(item)}</span><span>{percent(item.progress)}</span></div><div className={`qb-progress qb-${group}`}><i style={{ width: percent(item.progress) }} /></div>
+    {importStatuses.map(({ service, label, warning }) => <div key={service} className={`qb-import-status${warning ? ' qb-import-warning' : ''}`}>{label}</div>)}
+  </>;
 }
 
-export function TorrentTable({ visible, selected, inspected, sort, sortBy, select, selectAll, inspect }) {
+export function TorrentTable({ visible, sourceLabel, profileScoreLabel, importsFor, selected, inspected, sort, sortBy, select, selectAll, inspect }) {
   return <div className="qb-table-scroll"><table className="qb-table"><thead><tr>
     <th><input type="checkbox" aria-label="Select all visible torrents" checked={visible.length > 0 && visible.every(item => selected.includes(item.hash))} disabled={!visible.length} onChange={event => selectAll(event.target.checked)} /></th>
     {[['name', 'Name'], ['size', 'Size'], ['progress', 'Progress'], ['dlspeed', '↓ Down'], ['upspeed', '↑ Up'], ['ratio', 'Ratio'], ['eta', 'ETA']].map(([key, label]) => <th key={key} className={`qb-col-${key}`} aria-sort={sort.key === key ? sort.direction === 1 ? 'ascending' : 'descending' : 'none'}><button onClick={() => sortBy(key)}>{label}{sort.key === key ? sort.direction === 1 ? ' ↑' : ' ↓' : ''}</button></th>)}
   </tr></thead><tbody>{visible.map(item => <tr key={item.hash} className={`${inspected === item.hash ? 'inspected' : ''} ${selected.includes(item.hash) ? 'selected' : ''}`}>
     <td><input type="checkbox" aria-label={`Select ${item.name}`} checked={selected.includes(item.hash)} onChange={event => select(item.hash, event.target.checked)} /></td>
-    <td className="qb-col-name"><button className="qb-torrent-name" data-torrent-hash={item.hash} aria-expanded={inspected === item.hash} aria-controls={inspected === item.hash ? 'qb-selected-transfer' : undefined} onClick={() => inspect(item.hash)}>{item.name}</button><small>{item.category || 'Uncategorised'}</small></td>
-    <td className="qb-col-size qb-rate">{bytes(item.size)}</td><td className="qb-col-progress"><Progress item={item} /></td>
+    <td className="qb-col-name"><button className="qb-torrent-name" data-torrent-hash={item.hash} aria-expanded={inspected === item.hash} aria-controls={inspected === item.hash ? 'qb-selected-transfer' : undefined} onClick={() => inspect(item.hash)}>{item.name}</button><small>{[item.category || 'Uncategorised', sourceLabel(item)].filter(Boolean).join(' · ')}</small><small className="qb-profile-score">{profileScoreLabel(item)}</small></td>
+    <td className="qb-col-size qb-rate">{bytes(item.size)}</td><td className="qb-col-progress"><Progress item={item} importStatuses={importsFor(item)} /></td>
     <td className="qb-col-dlspeed qb-rate qb-down">{item.dlspeed ? `${bytes(item.dlspeed)}/s` : '—'}</td><td className="qb-col-upspeed qb-rate">{item.upspeed ? `${bytes(item.upspeed)}/s` : '—'}</td>
     <td className="qb-col-ratio qb-rate">{Number(item.ratio || 0).toFixed(2)}</td><td className="qb-col-eta qb-rate">{item.progress >= 1 ? 'Complete' : duration(item.eta)}</td>
   </tr>)}</tbody></table></div>;
@@ -47,14 +49,14 @@ const groups = [
   { id: 'attention', name: 'Stopped & attention', states: ['paused', 'checking', 'error'] },
 ];
 
-export function StatusBoard({ visible, selected, inspected, select, inspect, inspector, collapsed, toggleGroup }) {
+export function StatusBoard({ visible, sourceLabel, profileScoreLabel, importsFor, selected, inspected, select, inspect, inspector, collapsed, toggleGroup }) {
   return <div className="qb-board">{groups.map(group => {
     const items = visible.filter(item => group.states.includes(torrentGroup(item)));
     return <section key={group.id} className="qb-board-group" aria-label={group.name}>
       <button className="qb-group-toggle" aria-expanded={!collapsed[group.id]} aria-controls={`qb-group-${group.id}`} onClick={() => toggleGroup(group.id)}><strong>{group.name}</strong><span>{items.length} on this page <b aria-hidden="true">{collapsed[group.id] ? '+' : '−'}</b></span></button>
       <div id={`qb-group-${group.id}`} hidden={Boolean(collapsed[group.id])}>{items.length ? items.map(item => <div className={`qb-transfer-card ${inspected === item.hash ? 'expanded' : ''} ${selected.includes(item.hash) ? 'selected' : ''}`} key={item.hash}>
         <div className="qb-card-heading"><button className="qb-torrent-name" data-torrent-hash={item.hash} aria-expanded={inspected === item.hash} aria-controls={inspected === item.hash ? 'qb-selected-transfer' : undefined} onClick={() => inspect(item.hash)}>{item.name}<span aria-hidden="true">{inspected === item.hash ? '−' : '+'}</span></button><input type="checkbox" aria-label={`Select ${item.name}`} checked={selected.includes(item.hash)} onChange={event => select(item.hash, event.target.checked)} /></div>
-        <p className="qb-card-meta">{item.category || 'Uncategorised'} · {bytes(item.size)}</p><Progress item={item} />
+        <p className="qb-card-meta">{[item.category || 'Uncategorised', bytes(item.size), sourceLabel(item), profileScoreLabel(item)].filter(Boolean).join(' · ')}</p><Progress item={item} importStatuses={importsFor(item)} />
         <div className="qb-card-rates"><span className="qb-down">↓ {bytes(item.dlspeed)}/s</span><span className="qb-up">↑ {bytes(item.upspeed)}/s</span></div><div className="qb-card-foot"><span>Ratio {Number(item.ratio || 0).toFixed(2)}</span><span>{item.progress >= 1 ? 'Complete' : `ETA ${duration(item.eta)}`}</span></div>
         {inspected === item.hash && inspector}
       </div>) : <p className="qb-empty">No matching transfers on this page.</p>}</div>

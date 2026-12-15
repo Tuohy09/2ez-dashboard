@@ -1,100 +1,41 @@
-# 2ez design system
+# 2ez dashboard · Daylight Glass
 
-## Purpose
+Selected for implementation on 2026-10-22 after the user reviewed the separate [dashboard preview](artifacts/daylight-glass-dashboard/preview.html) and said “implement”. This replaces Night Room as the default appearance once. The previous specification is preserved in [docs/design-night-room.md](docs/design-night-room.md); earlier design notes remain in [docs/design-2ez-original.md](docs/design-2ez-original.md).
 
-2ez is a calm command-center style for tools that help a person see and control a real system: a homelab, a personal library, a local workflow, or a compact operational product. It is not a dark cyberpunk theme, a glass dashboard, or a clone of Arc/Raycast.
+## Approved appearance
 
-The system’s job is to make the current state legible at a glance, then make the next useful action easy to find.
+The dashboard [desktop study](artifacts/daylight-glass-dashboard/desktop.png) and [mobile study](artifacts/daylight-glass-dashboard/mobile.png) establish the selected composition. The Daylight Glass skill's frozen LRC reference establishes material, corners, typography and control treatment. These reference artifacts remain unchanged.
 
-## Tested surface
+- Canvas: `#141923`, with the exact broad ambient gradients from the skill.
+- Panels: `linear-gradient(155deg, rgba(57,74,101,.45), rgba(25,34,49,.76) 56%)`; 26px blur at 125% saturation, translucent blue borders, quiet inset sheen and bounded shadow.
+- Navigation: 230px rail with the reference navigation gradient and 24px blur. Preserve all production destinations and appearance controls.
+- Primary text / secondary: `#f3f6ff` / `#bdc9df`. Blue accent `#88a9ff`; selected text `#c6d7ff`. Keep success, warning and failure meanings distinct.
+- Primary action: the approved raised blue gradient, dark `#101b32` text and soft highlight. Ordinary controls use the quieter glass recipe.
+- Corners: 25px desktop panels, 23px mobile panels, 18px controls and selected navigation, 22px search, 15px service rows, 14px segmented options.
+- Typography: bundled upright variable Manrope at actual weights; DM Mono for short readings and metadata. Keep the corresponding font licenses in `public/fonts`.
 
-The approved proof is a homelab overview: system health, service status, media activity, and downloads. It uses parallel system facts rather than inventing a linear process. Reference artifacts:
+## Dashboard composition
 
-- [Desktop mockup](/tmp/business-mockup-2.html)
-- [Mobile mockup](/tmp/business-mockup-2-mobile.html)
+Network activity sits beside a two-by-two group of system readings. Below, favourites use a readable glass service list with genuine container memory/state where available. Downloads and Gaming PC form the supporting column. Preserve all four LAN/Tailscale series and the Live/1h/24h controls. Keep the user's custom widgets and recently/frequently used services below the overview. If Gaming PC is a custom widget, retain it there without duplication.
 
-## Design thesis
+On narrow screens, stack network, metrics, services and supporting information. The full Inspect system action remains above bottom navigation. Keep 44px header touch targets, safe-area padding, readable inputs and the current bottom navigation. Existing tablet breakpoints follow the working dashboard shell. The installed iOS app uses a translucent fullscreen status bar so the header material reaches behind it, with controls padded below the top safe area. Mobile navigation has a 56px control row plus its border and `max(8px, safe-area-bottom - 12px)` clearance: 79px total with a 34px bottom inset. Content and More menus share that height, avoiding extra bottom gaps. Synthetic browser safe-area checks cover geometry; physical iOS confirmation is still required.
 
-Give the dense, always-on parts of a product a quiet place to live. A charcoal navigation rail holds orientation; an off-white work canvas gives data breathing room; tinted status appears only when it carries meaning. Operational metadata is compact and monospaced. Primary language is direct and human.
+## Behavior and appearance persistence
 
-### Product-specific structure
+Use the current real system, qBittorrent, PC, Docker, files, media and Unmanic integrations. Keep unavailable/denied/loading/empty states honest; a failed reading must not become a healthy zero. Preserve service URLs, modifier/new-tab behavior, confirmations, unsaved Compose protection and backend authentication. Settings → Data & assets → Refresh dashboard clears response/asset caches and reloads the current screen without deleting settings or cookies. Page headers do not contain refresh controls. Status, failure and retry controls stay inside the Settings dialog so they remain visible and usable while it is open.
 
-The primary screen begins with the state people need to recognize in under three seconds. For the homelab, those are machine load, memory, disk capacity, and service health. These are parallel readings, not steps. The next section groups active entities by their domain: services, media, storage, or downloads.
+On the first load of this release, preserve the previous appearance under `2ez-theme-before-daylight-glass`, apply Daylight Glass, and mark `2ez-appearance-version=daylight-glass-v1`. Subsequent explicit choices persist. Night Room, Light, Dark, OLED and the existing presets remain available. Saved widgets, card sizes, ordering, notifications and sessions are not part of this migration. Apply the saved canvas before React mounts to prevent an appearance flash.
 
-## Tokens
+Daylight material and geometry live in `src/daylight-glass.css`, scoped to `data-appearance=daylight-glass`. Existing appearances retain their own surfaces. Use opaque `#202b3b` fallbacks when backdrop blur is unsupported.
 
-### Color
+## Motion and verification
 
-| Token | Value | Role |
-| --- | --- | --- |
-| `--color-bg` | `#F5F5F3` | Main canvas |
-| `--color-surface` | `#FFFFFF` | Panels and controls |
-| `--color-ink` | `#202124` | Primary text and dark media panel |
-| `--color-muted` | `#747779` | Supporting copy and metadata |
-| `--color-border` | `#E5E5E1` | All panel and row separation |
-| `--color-rail` | `#27292C` | Navigation rail |
-| `--color-primary` | `#7952D8` | Navigation focus and restrained emphasis |
-| `--color-live` | `#9ACA28` | Healthy / live state only |
-| `--color-blue` | `#3986E8` | Network / transfer information |
-| `--color-amber` | `#F2BD51` | Capacity / warning information |
-| `--color-red` | `#EE746B` | Error / destructive states |
+Retain the accepted soft 140ms press, cancellable 180ms screen fade, native dialog/popover focus and dismissal, and immediate keyboard/reduced-motion behavior. Avoid moving live readings or animating filters and glass while polling.
 
-Avoid gradients on operational surfaces. The only exception is content artwork such as album art, never a generic hero wash.
+Verification: `tests/daylight-glass.browser.mjs` checks the real components with intercepted service data, appearance migration/persistence, old themes, navigation, dialogs, ranges, empty/error/denied states and responsive sizes. Existing interaction, refresh, PC, files, Docker, qBittorrent, Sonarr/Radarr and Unmanic suites cover the service flows. `tests/night-room.browser.mjs` explicitly starts in Night Room to retain coverage of that appearance.
 
-### Type
+Rendered implementation checks are saved in `artifacts/daylight-glass-live/`. Screenshots use repeatable fixtures, not live service-health claims. Browser testing does not establish real-phone blur performance, keyboard or safe-area behavior.
 
-- Display and body: `Manrope`, with tight display tracking (`-0.055em`) only on large Latin headings.
-- Utility and live data: `DM Mono` for labels, units, time, command hints, statuses, and terse metadata.
-- Do not set paragraphs or primary navigation in the mono face.
-- Use sentence case. Labels may use uppercase mono when they identify a data category.
+## Logo, selected 2026-10-22
 
-### Layout and shape
-
-- 8px base scale: `4, 8, 12, 16, 24, 32, 48`.
-- Radius: 8px for small controls and glyph tiles; 14px for panels.
-- Container strategy: `border`. Use a 1px `--color-border` boundary; do not add card shadows as a second separation system.
-- Desktop: fixed 230px dark rail, bounded content canvas, 12px panel gap.
-- Mobile: replace the rail with a compact top bar and persistent bottom navigation. Make the live state visible before secondary navigation.
-
-### Icon and motion
-
-- Use a single small custom glyph system or a single outlined icon family. Icons should be compact and secondary to labels.
-- Service glyph tiles may take semantic tints; ordinary navigation icons remain monochrome.
-- Motion is subtle: 180ms ease for a hover lift of at most 2px and border-color transitions. Respect `prefers-reduced-motion`.
-
-## Component rules
-
-### Navigation
-
-The active destination is a soft charcoal inset in the dark rail; it carries a live dot only when the state is genuinely current. A command entry may sit below the mark but must be labeled and keyboard-hinted.
-
-### System snapshot
-
-Use four or fewer parallel cards. Give one reading a slightly wider card only when its visual form materially helps, such as a CPU activity trace. Every number needs a unit or a plain-language companion.
-
-### Entity lists
-
-Rows contain a glyph, a recognizable name, a single useful secondary fact, and a terse state. Do not turn every item into a card. Use dividers within a bordered surface.
-
-### Live media / rich content
-
-One dark panel may create focus for a currently active, human-facing item such as playing media. Keep the rest of the canvas quiet so this contrast remains meaningful.
-
-### Feedback and states
-
-- Loading: preserve the panel’s geometry with a low-contrast skeleton; do not show a spinner in every card.
-- Empty: say what is absent and give one next action, e.g. “No active downloads. Open qBittorrent.”
-- Error: name the entity and recovery action, e.g. “Nextcloud has not responded for 2 minutes. Try reconnecting.”
-- Success: state what changed, then leave an undo or next action where relevant.
-- Permission denied: state the missing access and the owner or setting needed to restore it.
-
-## Copy
-
-Use direct statements based on real user state: “Everything is running,” “3 people watching,” or “Last sync 2 min ago.” Avoid motivational filler, fake system narratives, and vague messages such as “All good.”
-
-## Guardrails
-
-- Never force content into a numbered or directional sequence unless the product has a real sequence.
-- Do not reuse the homelab information architecture for unrelated products. Preserve the visual language; derive the hierarchy from that product’s actual daily task.
-- Do not default to opaque glass, neon-on-black, oversized rounded cards, or decorative gradient blobs.
-- Keep the primary task and current state recognizable within three seconds.
+The user approved applying the Daylight Glass logo with rounded matching “Dashboard” lettering. The preserved source is `artifacts/daylight-glass-logo/2ez-dashboard-daylight-glass-logo-v3.png`. Sidebar and Settings show the approved image; `public/logo.png` also retains the full-resolution source. Explicit 32/48px favicons, a 180px Apple touch icon and 192/512px manifest icons use versioned URLs. The page no longer replaces the favicon after React mounts. `site.webmanifest` names the app 2ez Dashboard and opens it in standalone mode. The refresh inventory includes the manifest and icon assets. Existing iOS Home Screen icons may need re-adding to pick up branding.

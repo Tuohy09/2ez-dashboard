@@ -1,0 +1,72 @@
+{
+  "viewports": [
+    {
+      "width": 1536,
+      "height": 1024,
+      "panel": {
+        "x": 258,
+        "y": 271.734375,
+        "width": 758.140625,
+        "height": 313.734375,
+        "radius": "25px",
+        "background": "linear-gradient(155deg, rgba(57, 74, 101, 0.45), rgba(25, 34, 49, 0.76) 56%)",
+        "blur": "blur(26px) saturate(1.25)"
+      }
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "panel": {
+        "x": 250,
+        "y": 271.734375,
+        "width": 400,
+        "height": 308.53125,
+        "radius": "25px",
+        "background": "linear-gradient(155deg, rgba(57, 74, 101, 0.45), rgba(25, 34, 49, 0.76) 56%)",
+        "blur": "blur(26px) saturate(1.25)"
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "panel": {
+        "x": 10,
+        "y": 312.578125,
+        "width": 370,
+        "height": 299.140625,
+        "radius": "23px",
+        "background": "linear-gradient(155deg, rgba(57, 74, 101, 0.45), rgba(25, 34, 49, 0.76) 56%)",
+        "blur": "blur(26px) saturate(1.25)"
+      }
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "panel": {
+        "x": 10,
+        "y": 312.578125,
+        "width": 300,
+        "height": 296.546875,
+        "radius": "23px",
+        "background": "linear-gradient(155deg, rgba(57, 74, 101, 0.45), rgba(25, 34, 49, 0.76) 56%)",
+        "blur": "blur(26px) saturate(1.25)"
+      }
+    }
+  ],
+  "checks": [
+    "embedded Manrope",
+    "primary action access",
+    "panel corners and material",
+    "no overflow",
+    "search/empty state",
+    "dialog focus/Escape",
+    "network ranges",
+    "simulated transfers and PC",
+    "simulated refresh and terminal",
+    "mobile More",
+    "long labels",
+    "reduced motion"
+  ],
+  "errors": [],
+  "network": []
+}

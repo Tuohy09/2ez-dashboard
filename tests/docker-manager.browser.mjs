@@ -1,3 +1,4 @@
+import { chooseAppearance } from './appearance.mjs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -48,7 +49,7 @@ try {
   await page.goto(process.env.DASHBOARD_TEST_URL || 'http://127.0.0.1:5173');
   await page.locator('.nav-item').filter({ hasText: /^Docker$/ }).click(); await button('jellyfin').waitFor();
   assert.equal(await page.getByText('Stack Manager', { exact: true }).count(), 0);
-  await page.locator('.nav-footer').getByRole('button', { name: 'Dark', exact: true }).click();
+  await chooseAppearance(page, 'Dark');
   await inspector().getByText('unless-stopped', { exact: true }).waitFor(); await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({ path: resolve('artifacts/docker-manager-desktop.png'), fullPage: true });
   await page.getByRole('tab', { name: 'Logs', exact: true }).click(); await page.getByText('Health check passed', { exact: false }).waitFor(); assert.equal(await page.locator('.dm-log img').count(), 0);
@@ -111,7 +112,7 @@ try {
   await button('Comment').click(); assert.match(await editorText(), /# image/); await button('Comment').click();
   for (const theme of ['Light', 'Dark', 'OLED']) {
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.locator('.nav-footer').getByRole('button', { name: theme, exact: true }).click();
+    await chooseAppearance(page, theme);
     for (const width of [1920, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme} editor overflow ${width}`);
@@ -137,7 +138,7 @@ try {
   await button('+ New stack').click(); await page.getByRole('textbox', { name: 'Stack name' }).fill('another-sample');
   page.once('dialog', dialog => dialog.dismiss()); await page.locator('.nav-item').filter({ hasText: /^Home$/ }).click(); assert.ok(await page.getByRole('textbox', { name: 'Stack name' }).isVisible());
   page.once('dialog', dialog => dialog.accept()); await tab('Containers').click(); await button('jellyfin').waitFor();
-  for (const theme of ['Light', 'Dark', 'OLED']) { await page.locator('.nav-footer').getByRole('button', { name: theme, exact: true }).click(); for (const resource of ['Containers', 'Images', 'Stacks']) { await tab(resource).click(); for (const width of [1920, 1440, 768, 390, 320]) { await page.setViewportSize({ width, height: 1080 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme} ${resource} overflow ${width}`); } await page.setViewportSize({ width: 1920, height: 1080 }); } }
+  for (const theme of ['Light', 'Dark', 'OLED']) { await chooseAppearance(page, theme); for (const resource of ['Containers', 'Images', 'Stacks']) { await tab(resource).click(); for (const width of [1920, 1440, 768, 390, 320]) { await page.setViewportSize({ width, height: 1080 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme} ${resource} overflow ${width}`); } await page.setViewportSize({ width: 1920, height: 1080 }); } }
   await tab('Containers').click(); await page.getByRole('searchbox', { name: 'Search containers' }).fill('nothing-matches'); await page.getByText('No items match these filters.', { exact: true }).waitFor(); await page.getByRole('searchbox', { name: 'Search containers' }).fill('');
   for (let i = 0; i < 30; i++) containers.push({ ...containers[0], id: `sample-${i}`, name: `sample-${i}` }); await button('Refresh ↻').click(); await button('Next').waitFor(); await button('Next').click(); await page.getByText('2 / 2', { exact: true }).waitFor();
   fail = true; await button('Refresh ↻').click(); await page.getByRole('alert').filter({ hasText: 'containers: Docker unavailable' }).waitFor(); assert.ok(await inspector().getByRole('button', { name: 'Restart', exact: true }).isDisabled());

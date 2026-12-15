@@ -2,6 +2,7 @@ import express from 'express'
 import http from 'node:http'
 import path from 'node:path'
 import fs from 'node:fs/promises'
+import { constants } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -9,7 +10,10 @@ const composeNames = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'doc
 const actions = { deploy: ['up', '-d'], start: ['start'], stop: ['stop'], restart: ['restart'], pull: ['pull'], down: ['down'] }
 const hash = value => createHash('sha256').update(value).digest('hex')
 const problem = (status, message) => Object.assign(new Error(message), { status })
-const inside = (root, file) => file === root || file.startsWith(root + path.sep)
+const inside = (root, file) => {
+  const relative = path.relative(root, file)
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
+}
 
 export function dockerContainers(socketPath = '/var/run/docker.sock') {
   return new Promise((resolve, reject) => {
@@ -55,6 +59,23 @@ export function createStackManager({ root = process.env.STACKS_DIR || '/opt/stac
   const jobs = new Map()
   const locks = new Set()
   root = path.resolve(root)
+  // Docker labels describe paths on the host. Only open a regular YAML file
+  // inside its named project. Keep symlinks and special files out of the editor.
+  async function configPath(file, directory) {
+    if (!file || !directory || !path.isAbsolute(file) || !path.isAbsolute(directory)
+      || path.normalize(file) !== file || path.normalize(directory) !== directory
+      || !inside(directory, file) || !/\.ya?ml$/i.test(file)) return null
+    const local = inside(root, file) && inside(root, directory)
+    if (!local && !composeNames.includes(path.basename(file))) return null
+    const base = local ? root : hostRoot || '/'
+    const relative = path.relative(local ? root : '/', file)
+    const target = path.join(base, relative)
+    try {
+      const [realBase, realTarget] = await Promise.all([fs.realpath(base), fs.realpath(target)])
+      if (path.join(realBase, relative) !== realTarget || !(await fs.lstat(target)).isFile()) return null
+      return target
+    } catch { return null }
+  }
   router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next() })
   router.use((req, res, next) => {
     if (req.method !== 'GET' && (req.get('X-2ez-manager') !== '1' || req.get('Sec-Fetch-Site') === 'cross-site' || (req.get('Origin') && new URL(req.get('Origin')).host !== req.get('Host')))) {
@@ -104,13 +125,7 @@ export function createStackManager({ root = process.env.STACKS_DIR || '/opt/stac
       if (stack.protected) reason = 'Manage the dashboard itself from the host terminal.'
       else if (files.length !== 1 || dirs.length > 1) reason = 'This project uses multiple Compose files. Manage it from the host to preserve its configuration.'
       else if (!inside(root, directory) || !inside(root, files[0])) reason = `This project is outside ${root}. Container controls are available in Docker.`
-      else {
-        try {
-          const [realRoot, realFile, realDir] = await Promise.all([fs.realpath(root), fs.realpath(files[0]), fs.realpath(directory)])
-          if (!inside(realRoot, realFile) || !inside(realRoot, realDir)) reason = 'This Compose file points outside the stacks directory.'
-          else if ((await fs.lstat(files[0])).isSymbolicLink()) reason = 'Edit this linked Compose file from the host.'
-        } catch { reason = 'Compose file is missing or inaccessible. Restore it on the host.' }
-      }
+      else if (!await configPath(files[0], directory)) reason = 'Manage this missing, linked or non-YAML Compose file from the host.'
       const running = stack.containers.filter(c => c.state === 'running').length
       const unhealthy = stack.containers.some(c => c.state === 'restarting' || c.status?.includes('(unhealthy)'))
       return { name: stack.name, files, directory, containers: stack.containers, running, total: stack.containers.length, status: unhealthy ? 'attention' : running === stack.containers.length && running > 0 ? 'running' : running > 0 ? 'partial' : stack.containers.length ? 'stopped' : 'undeployed', manageable: !reason, reason, job: [...jobs.values()].find(j => j.stack === stack.name && j.status === 'running')?.id || null }
@@ -125,17 +140,27 @@ export function createStackManager({ root = process.env.STACKS_DIR || '/opt/stac
   const composeArgs = stack => ['--project-name', stack.name, '--project-directory', stack.directory, ...stack.files.flatMap(file => ['-f', file])]
   async function read(stack) {
     if (stack.files.length !== 1) return { content: null, revision: null }
-    const file = stack.files[0]
-    if (!path.isAbsolute(file)) return { content: null, revision: null }
-    const target = inside(root, file) ? file : path.join(hostRoot, file)
+    const target = await configPath(stack.files[0], stack.directory)
+    if (!target) return { content: null, revision: null }
+    let handle
     try {
-      if ((await fs.stat(target)).size > 256000) throw problem(413, 'Compose file is too large for this editor.')
-      const content = await fs.readFile(target, 'utf8')
+      handle = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      const stat = await handle.stat()
+      if (!stat.isFile()) return { content: null, revision: null }
+      if (stat.size > 256000) throw problem(413, 'Compose file is too large for this editor.')
+      const chunks = []
+      let size = 0
+      for await (const chunk of handle.createReadStream({ autoClose: false, end: 256000 })) {
+        size += chunk.length
+        if (size > 256000) throw problem(413, 'Compose file is too large for this editor.')
+        chunks.push(chunk)
+      }
+      const content = Buffer.concat(chunks).toString('utf8')
       return { content, revision: hash(content) }
     } catch (error) {
       if (error.status) throw error
       return { content: null, revision: null }
-    }
+    } finally { await handle?.close() }
   }
   function contentBody(req) {
     if (typeof req.body?.content !== 'string' || !req.body.content.trim()) throw problem(400, 'Enter a Compose configuration first.')
@@ -220,7 +245,10 @@ export function createStackManager({ root = process.env.STACKS_DIR || '/opt/stac
     const stack = await find(req.params.name, true)
     if (locks.has(stack.name)) throw problem(409, 'An operation is already running for this stack.')
     // Never silently deploy a newer on-disk file than the one the user reviewed.
-    if (action === 'deploy' && req.body.revision !== (await read(stack)).revision) throw problem(409, 'The Compose file changed. Reload and review it before deploying.')
+    if (action === 'deploy') {
+      const { revision } = await read(stack)
+      if (!revision || req.body.revision !== revision) throw problem(409, 'The Compose file changed. Reload and review it before deploying.')
+    }
     if (locks.has(stack.name)) throw problem(409, 'An operation is already running for this stack.')
     locks.add(stack.name)
     const job = { id: randomUUID(), stack: stack.name, action, status: 'running', output: '', startedAt: new Date().toISOString() }

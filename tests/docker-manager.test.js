@@ -66,3 +66,11 @@ test('preserves Docker conflicts rather than reporting a successful deletion', a
   const f = await fixture(t, { request: async method => { if (method === 'GET') return []; throw Object.assign(new Error('image has dependent references'), { status: 409 }) } })
   const response = await f.call(`/images/${image}`, 'DELETE'); assert.equal(response.status, 409); assert.match((await response.json()).error, /dependent references/)
 })
+
+test('container inspection returns variable names and the executable without secret values or arguments', async () => {
+  const { extractInspect } = await import('../sys-metrics.js')
+  const result = extractInspect({ Path: 'runner', Config: { Cmd: ['runner', 'private-arg'], Env: ['MODE=test', 'UNUSUAL=private-value'] } })
+  assert.deepEqual(result.env, ['MODE', 'UNUSUAL'])
+  assert.equal(result.command, 'runner')
+  assert.doesNotMatch(JSON.stringify(result), /private-/)
+})

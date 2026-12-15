@@ -1,7 +1,10 @@
 import express from 'express'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 const positive = value => Number.isSafeInteger(value) && value > 0
+const torrentHash = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value) ? value.toLowerCase() : null
+const importing = status => status === 'queued' || status === 'started'
+const manualImportReady = item => item?.status === 'completed' && !['importing', 'imported'].includes(item.trackedDownloadState)
 const ids = value => Array.isArray(value) && value.length > 0 && value.length <= 25 && value.every(positive) && new Set(value).size === value.length
 const fields = (value, keys) => Object.fromEntries(keys.filter(key => value?.[key] !== undefined).map(key => [key, value[key]]))
 const titleFields = ['id', 'title', 'sortTitle', 'year', 'overview', 'status', 'monitored', 'path', 'qualityProfileId', 'genres', 'runtime', 'network', 'studio', 'added', 'nextAiring', 'tvdbId', 'tmdbId', 'hasFile', 'isAvailable', 'sizeOnDisk', 'digitalRelease', 'physicalRelease', 'inCinemas', 'seriesType']
@@ -27,12 +30,16 @@ export function createArrProxy({ service, base = process.env[`${service.toUpperC
   const name = service === 'sonarr' ? 'Sonarr' : 'Radarr'
   const tv = service === 'sonarr'
   const entity = tv ? 'series' : 'movie'
+  const titleId = tv ? 'seriesId' : 'movieId'
   const externalKey = tv ? 'tvdbId' : 'tmdbId'
   const router = express.Router()
   const cache = new Map()
   const releases = new Map()
+  const changingTorrents = new Set()
+  const importCommands = new Map()
   const releaseTTL = 10 * 60000
   let revision = 0
+  router.clearCache = () => { revision++; cache.clear() }
   async function upstream(endpoint, method = 'GET', body, timeoutMs = 20000) {
     if (!base || !apiKey) throw fail(503, `${name} is not connected. Configure its server URL and API key, then restart the dashboard.`)
     let response
@@ -44,6 +51,7 @@ export function createArrProxy({ service, base = process.env[`${service.toUpperC
     } catch { throw fail(502, `Cannot reach ${name}. Check the service connection and retry.`) }
     if ([401, 403].includes(response.status)) throw fail(403, `${name} denied access. Check its API key in the dashboard server configuration.`)
     if (!response.ok) throw fail(response.status < 500 ? response.status : 502, `${name} could not complete this request (${response.status}). Review its settings or logs before retrying.`)
+    if (method === 'DELETE') { await response.text(); return }
     try { return response.status === 204 ? {} : await response.json() } catch { throw fail(502, `${name} returned an unexpected response. Check the service URL and retry.`) }
   }
   async function cached(key, loader, ttl = 30000) {
@@ -51,7 +59,11 @@ export function createArrProxy({ service, base = process.env[`${service.toUpperC
     if (entry && Date.now() - entry.time < ttl) return entry.value
     const version = revision
     const value = await loader()
-    if (version === revision) cache.set(key, { value, time: Date.now() })
+    if (version === revision) {
+      cache.delete(key)
+      if (cache.size >= 2048) cache.delete(cache.keys().next().value)
+      cache.set(key, { value, time: Date.now() })
+    }
     return value
   }
   const library = () => cached('library', async () => {
@@ -64,6 +76,100 @@ export function createArrProxy({ service, base = process.env[`${service.toUpperC
     if (!Array.isArray(profiles) || !Array.isArray(folders)) throw fail(502, `${name} returned invalid library settings. Open its settings and retry.`)
     return { profiles: profiles.map(profile => fields(profile, ['id', 'name'])), folders: folders.map(folder => fields(folder, ['id', 'path', 'accessible', 'freeSpace'])) }
   }, 60000)
+  async function queuedTorrents(target) {
+    const matches = new Map()
+    const scores = new Map()
+    const imports = new Map()
+    const includeUnknown = tv ? 'includeUnknownSeriesItems' : 'includeUnknownMovieItems'
+    const pageSize = 250
+    for (let page = 1; page <= 40; page++) {
+      const result = await upstream(`queue?page=${page}&pageSize=${pageSize}&${includeUnknown}=true`)
+      if (!Array.isArray(result?.records) || !Number.isSafeInteger(result.totalRecords) || result.totalRecords < 0) {
+        throw fail(502, `${name} returned an invalid download queue.`)
+      }
+      for (const item of result.records) {
+        // A Sonarr season pack can have several queue rows for one download.
+        const hash = torrentHash(item?.downloadId)
+        if (hash && positive(item.id) && typeof item.protocol === 'string' && item.protocol.toLowerCase() === 'torrent') {
+          matches.set(hash, item)
+          if (positive(item[titleId]) && Number.isFinite(item.customFormatScore)) scores.set(hash, item.customFormatScore)
+          if (!target && (item.status === 'completed' || String(item.trackedDownloadState).startsWith('import'))) {
+            if (!imports.has(hash)) {
+              imports.set(hash, { ...fields(item, ['status', 'trackedDownloadState', 'trackedDownloadStatus']), canImport: manualImportReady(item), messages: new Set() })
+            }
+            const { messages } = imports.get(hash)
+            if (typeof item.errorMessage === 'string' && item.errorMessage.trim()) messages.add(item.errorMessage.trim())
+            for (const group of Array.isArray(item.statusMessages) ? item.statusMessages : []) {
+              const reasons = Array.isArray(group?.messages) ? group.messages.filter(message => typeof message === 'string' && message.trim()) : []
+              for (const text of reasons.length ? reasons : [group?.title]) {
+                if (typeof text === 'string' && text.trim()) messages.add(text.trim())
+              }
+            }
+          }
+        }
+      }
+      if (matches.has(target) || page * (positive(result.pageSize) ? result.pageSize : pageSize) >= result.totalRecords) return { matches, scores, imports }
+    }
+    throw fail(502, `${name} has too many queue entries to sync.`)
+  }
+  async function importCandidates(hash) {
+    const { matches } = await queuedTorrents(hash)
+    const match = matches.get(hash)
+    if (!manualImportReady(match)) throw fail(409, `This torrent is no longer waiting for import in ${name}.`)
+
+    const candidates = await upstream(`manualimport?${new URLSearchParams({ downloadId: match.downloadId, filterExistingFiles: false })}`, 'GET', undefined, 60000)
+    if (!Array.isArray(candidates)) throw fail(502, `${name} returned invalid import files.`)
+    const files = new Map()
+    for (const item of candidates) {
+      if (torrentHash(item?.downloadId) !== hash || typeof item.path !== 'string' || !item.path) continue
+      const title = item[entity]
+      const episodes = tv && Array.isArray(item.episodes) ? item.episodes.filter(episode => positive(episode?.id)) : []
+      const reasons = Array.isArray(item.rejections) ? item.rejections.map(rejection => {
+        const reason = typeof rejection === 'string' ? rejection : rejection?.reason
+        return typeof reason === 'string' && reason.trim() ? reason : 'Rejected by the service'
+      }) : []
+      if (!positive(title?.id) || (positive(match[titleId]) && title.id !== match[titleId])) reasons.push(`No matching ${entity} for this download.`)
+      else if (tv && !episodes.length) reasons.push('No episode match.')
+      if (!item.quality?.quality || !Array.isArray(item.languages)) reasons.push('Missing quality or language information.')
+      if (/\.(exe|scr|msi|bat|cmd|com|ps1|sh|lnk)$/i.test(item.path)) reasons.push('This file is not a video.')
+
+      const payload = {
+        ...fields(item, ['path', 'folderName', 'releaseGroup', 'quality', 'languages', 'indexerFlags', ...(tv ? ['releaseType'] : [])]),
+        [titleId]: title?.id,
+        downloadId: match.downloadId,
+        ...(tv ? { episodeIds: episodes.map(episode => episode.id) } : {}),
+      }
+      // Bind the selection to the scanned path, match and metadata. The browser sends no paths.
+      const id = createHash('sha256').update(JSON.stringify([payload, item.size])).digest('base64url')
+      files.set(id, { payload, row: {
+        id, name: item.path.split(/[\\/]/).at(-1), size: item.size,
+        title: title?.title, year: tv ? undefined : title?.year,
+        episodes: episodes.map(episode => fields(episode, ['seasonNumber', 'episodeNumber', 'title'])),
+        quality: item.quality?.quality?.name, reasons,
+      } })
+    }
+    return files
+  }
+  async function importCommand(hash) {
+    const entry = importCommands.get(hash)
+    if (!entry) return null
+    if (Date.now() - entry.time >= 3600000) {
+      importCommands.delete(hash)
+      return null
+    }
+    if (!importing(entry.status)) return fields(entry, ['id', 'status'])
+    try {
+      const result = await upstream(`command/${entry.id}`)
+      if (result?.id !== entry.id || typeof result.status !== 'string') throw fail(502, `${name} returned an invalid import command.`)
+      if (!importing(result.status)) router.clearCache()
+      entry.status = result.status
+      return fields(entry, ['id', 'status'])
+    } catch (error) {
+      if (error.status !== 404) throw error
+      importCommands.delete(hash)
+      return null
+    }
+  }
   const pageNumber = req => {
     const value = Number(req.query.page ?? 1)
     if (!positive(value) || value > 100000) throw fail(400, 'Choose a valid page.')
@@ -115,6 +221,114 @@ export function createArrProxy({ service, base = process.env[`${service.toUpperC
     queryOnly(req, ['page'])
     const result = await upstream(`queue?page=${pageNumber(req)}&pageSize=24&${tv ? 'includeSeries=true&includeEpisode=true&includeUnknownSeriesItems=true' : 'includeMovie=true&includeUnknownMovieItems=true'}`)
     res.json({ ...fields(result, ['totalRecords', 'page', 'pageSize']), records: result.records.map(cleanQueue) })
+  })
+  router.get('/queue/torrents', async (req, res) => {
+    queryOnly(req, [])
+    const result = await cached('queued-torrents', async () => {
+      const { matches, scores, imports } = await queuedTorrents()
+      return {
+        hashes: [...matches.keys()],
+        scores: Object.fromEntries(scores),
+        imports: Object.fromEntries([...imports].map(([hash, item]) => [hash, { ...item, messages: [...item.messages] }])),
+      }
+    }, 10000)
+    res.json(result)
+  })
+  router.get('/history/torrent-scores', async (req, res) => {
+    queryOnly(req, ['hashes'])
+    const hashes = [...new Set((req.query.hashes || '').split(',').map(torrentHash))]
+    if (hashes.length > 51 || hashes.includes(null)) throw fail(400, 'Choose valid torrent hashes.')
+    const scores = {}
+    // Imported torrents can keep seeding after they leave the Arr queue.
+    for (let offset = 0; offset < hashes.length; offset += 8) {
+      if (res.destroyed) return
+      const batch = hashes.slice(offset, offset + 8)
+      const results = await Promise.allSettled(batch.map(hash => cached(`torrent-score:${hash}`, async () => {
+        const history = await upstream(`history?page=1&pageSize=1&eventType=1&downloadId=${hash.toUpperCase()}`, 'GET', undefined, 5000)
+        if (!Array.isArray(history?.records)) throw fail(502, `${name} returned invalid download history.`)
+        const match = history.records.find(item => torrentHash(item?.downloadId) === hash && item.eventType === 'grabbed')
+        return Number.isFinite(match?.customFormatScore) ? match.customFormatScore : null
+      }, 300000)))
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') scores[batch[index]] = result.value
+      })
+    }
+    res.json({ scores })
+  })
+  router.get('/queue/torrents/:hash/import', async (req, res) => {
+    queryOnly(req, [])
+    const hash = torrentHash(req.params.hash)
+    if (!hash) throw fail(400, 'Choose a valid torrent.')
+    const command = await importCommand(hash)
+    if (importing(command?.status)) return res.json({ records: [], command })
+    const files = await importCandidates(hash)
+    res.json({ records: [...files.values()].map(file => file.row) })
+  })
+  router.get('/queue/torrents/:hash/import/status', async (req, res) => {
+    queryOnly(req, [])
+    const hash = torrentHash(req.params.hash)
+    if (!hash) throw fail(400, 'Choose a valid torrent.')
+    res.json({ command: await importCommand(hash) })
+  })
+  router.post('/queue/torrents/:hash/import', async (req, res) => {
+    const hash = torrentHash(req.params.hash)
+    const { fileIds } = strictBody(req, ['fileIds'])
+    if (!hash || !Array.isArray(fileIds) || !fileIds.length || fileIds.length > (tv ? 200 : 1) ||
+      !fileIds.every(id => typeof id === 'string' && /^[\w-]{43}$/.test(id)) || new Set(fileIds).size !== fileIds.length) {
+      throw fail(400, 'Choose valid files to import.')
+    }
+    if (changingTorrents.has(hash)) throw fail(409, 'An action is already in progress for this torrent.')
+    changingTorrents.add(hash)
+    try {
+      const previous = await importCommand(hash)
+      if (importing(previous?.status)) return res.json({ command: previous })
+      const files = await importCandidates(hash)
+      const selected = fileIds.map(id => files.get(id))
+      if (selected.some(file => !file || file.row.reasons.length)) throw fail(409, 'The selected files changed or are no longer eligible. Reload the list and check the import reasons.')
+      const payload = selected.map(file => file.payload)
+      if (tv) {
+        const episodes = payload.flatMap(file => file.episodeIds)
+        if (new Set(episodes).size !== episodes.length) throw fail(400, 'Choose only one file for each episode.')
+      }
+      const result = await upstream('command', 'POST', { name: 'ManualImport', importMode: 'copy', files: payload })
+      if (!positive(result?.id) || typeof result.status !== 'string') throw fail(502, `${name} did not return an import command. Check its queue before submitting again.`)
+      const command = fields(result, ['id', 'status'])
+      importCommands.delete(hash)
+      if (importCommands.size >= 512) importCommands.delete(importCommands.keys().next().value)
+      importCommands.set(hash, { ...command, time: Date.now() })
+      router.clearCache()
+      res.status(202).json({ command })
+    } finally {
+      changingTorrents.delete(hash)
+    }
+  })
+  router.delete('/queue/torrents/:hash', async (req, res) => {
+    const hash = torrentHash(req.params.hash)
+    const { action } = strictBody(req, ['action'])
+    if (!hash || !['remove', 'block-and-search'].includes(action)) throw fail(400, 'Choose a torrent and a valid queue action.')
+    if (changingTorrents.has(hash)) throw fail(409, 'An action is already in progress for this torrent.')
+    changingTorrents.add(hash)
+    try {
+      if (importing((await importCommand(hash))?.status)) throw fail(409, 'Wait for the import to finish before removing this torrent.')
+      const { matches } = await queuedTorrents(hash)
+      const match = matches.get(hash)
+      if (!match) throw fail(409, `This torrent is no longer in the ${name} queue.`)
+      const retry = action === 'block-and-search'
+      if (retry) {
+        // Servarr needs a grab in history to blocklist a tracked release.
+        const history = await upstream(`history?page=1&pageSize=1&eventType=1&downloadId=${match.downloadId}`)
+        if (!Array.isArray(history?.records)) throw fail(502, `${name} returned invalid download history.`)
+        if (!history.records.some(item => torrentHash(item?.downloadId) === hash && item.eventType === 'grabbed')) {
+          throw fail(409, `${name} has no grab history for this torrent. Choose a removal option to delete it.`)
+        }
+      }
+      const flags = new URLSearchParams({ removeFromClient: true, blocklist: retry, skipRedownload: !retry, changeCategory: false })
+      await upstream(`queue/${match.id}?${flags}`, 'DELETE')
+      res.json({ success: true })
+    } finally {
+      router.clearCache()
+      changingTorrents.delete(hash)
+    }
   })
   router.get('/missing', async (req, res) => {
     queryOnly(req, ['page'])

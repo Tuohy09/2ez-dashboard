@@ -21,13 +21,17 @@ export default function TerminalView() {
   useEffect(() => {
     const term = new Terminal({
       fontFamily: '"DM Mono", ui-monospace, monospace',
-      fontSize: 13, cursorBlink: true, theme: TERM_THEME, allowProposedApi: true,
+      fontSize: 13, theme: TERM_THEME, allowProposedApi: true,
     });
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updateCursor = () => { term.options.cursorBlink = !motion.matches; };
+    updateCursor();
+    motion.addEventListener('change', updateCursor);
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(hostRef.current);
     const safeFit = () => { try { fit.fit(); } catch { /* not laid out yet */ } };
-    requestAnimationFrame(safeFit);
+    const initialFit = requestAnimationFrame(safeFit);
 
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${proto}://${location.host}/terminal`);
@@ -55,7 +59,11 @@ export default function TerminalView() {
     window.addEventListener("resize", onResize);
 
     return () => {
+      motion.removeEventListener('change', updateCursor);
       alive = false;
+      cancelAnimationFrame(initialFit);
+      ws.onopen = null;
+      ws.onmessage = null;
       ro.disconnect();
       window.removeEventListener("resize", onResize);
       dataSub.dispose();

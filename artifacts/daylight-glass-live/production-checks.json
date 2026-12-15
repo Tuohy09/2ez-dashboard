@@ -1,0 +1,13 @@
+{
+  "url": "https://2ez.dinosaur-banana.ts.net",
+  "time": "2026-10-22T01:19:43.343Z",
+  "checks": [
+    "production appearance migration with old theme backup",
+    "font loading, rail and glass panel geometry",
+    "real refresh endpoint, asset reload and preserved preference",
+    "native qBittorrent navigation",
+    "no horizontal overflow at 1536,1024,390,320",
+    "mobile More menu, Settings dialog and Escape dismissal",
+    "no browser runtime errors"
+  ]
+}

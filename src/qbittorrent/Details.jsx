@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { bytes, duration, percent, qbtRequest, stateLabel, torrentGroup } from './api';
 const tabs = ['Overview', 'Files', 'Trackers', 'Peers'];
-export default function Details({ torrent, onOperation, onAction, disabled, revision, onClose, scrollOnMount = true }) {
+export default function Details({ torrent, source, profileScore, importStatuses, onOperation, onAction, disabled, revision, onClose, scrollOnMount = true }) {
   const panel = useRef(null);
   useEffect(() => { if (scrollOnMount && window.matchMedia('(max-width: 1000px)').matches) panel.current?.scrollIntoView({ block: 'start', behavior: 'instant' }); }, [scrollOnMount]);
   const [tab, setTab] = useState('Overview');
@@ -28,7 +28,16 @@ export default function Details({ torrent, onOperation, onAction, disabled, revi
   const files = Array.isArray(data) && tab === 'Files' ? data.filter(file => file.name.toLowerCase().includes(fileQuery.toLowerCase())) : [];
   return <section ref={panel} className="qb-panel qb-detail" aria-label="Torrent details">
     <div className="qb-detail-heading"><p className="eyebrow">SELECTED TORRENT</p><button className="qb-icon-button" aria-label="Close torrent details" onClick={onClose}>×</button></div>
-    <div className="qb-detail-top"><h2>{torrent.name}</h2><p>{torrent.category || 'Uncategorised'} · {bytes(torrent.total_size || torrent.size)}</p><span className={`qb-state qb-${group}`}>{stateLabel(torrent)}</span><div className="qb-detail-progress"><strong>{percent(torrent.progress)}</strong><span>{torrent.progress >= 1 ? 'Complete' : `${duration(torrent.eta)} remaining`}</span></div><div className={`qb-progress qb-${group}`}><i style={{ width: percent(torrent.progress) }} /></div><p>{bytes(torrent.completed)} of {bytes(torrent.size)} downloaded</p></div>
+    <div className="qb-detail-top"><h2>{torrent.name}</h2><p>{[torrent.category || 'Uncategorised', bytes(torrent.total_size || torrent.size), source, profileScore].filter(Boolean).join(' · ')}</p><span className={`qb-state qb-${group}`}>{stateLabel(torrent)}</span><div className="qb-detail-progress"><strong>{percent(torrent.progress)}</strong><span>{torrent.progress >= 1 ? 'Complete' : `${duration(torrent.eta)} remaining`}</span></div><div className={`qb-progress qb-${group}`}><i style={{ width: percent(torrent.progress) }} /></div><p>{bytes(torrent.completed)} of {bytes(torrent.size)} downloaded</p></div>
+    {importStatuses.length > 0 && <section className="qb-import-details" aria-label="Import status">
+      {importStatuses.map(({ service, label, warning, messages, canImport }) => <div key={service}>
+        <h3 className={warning ? 'qb-import-warning' : undefined}>{label}</h3>
+        {messages.length > 0
+          ? <ul>{messages.map(message => <li key={message}>{message}</li>)}</ul>
+          : warning && <p>No import reason reported.</p>}
+        {canImport && <button className="qb-button qb-import-button" onClick={() => operation('import', { service })}>Manual import</button>}
+      </div>)}
+    </section>}
     <div className="qb-tabs" role="tablist" aria-label="Torrent details">{tabs.map(name => <button key={name} id={`qb-tab-${name}`} role="tab" aria-selected={tab === name} aria-controls={`qb-panel-${name}`} tabIndex={tab === name ? 0 : -1} className={tab === name ? 'active' : ''} onClick={() => setTab(name)} onKeyDown={event => { const index = tabs.indexOf(tab); const next = event.key === 'ArrowRight' ? (index + 1) % 4 : event.key === 'ArrowLeft' ? (index + 3) % 4 : -1; if (next >= 0) { event.preventDefault(); setTab(tabs[next]); document.getElementById(`qb-tab-${tabs[next]}`)?.focus(); } }}>{name}</button>)}</div>
     <div className="qb-details-body" role="tabpanel" id={`qb-panel-${tab}`} aria-labelledby={`qb-tab-${tab}`}>
       {error && <p className="qb-error" role="alert">{error}</p>}
@@ -51,6 +60,6 @@ export default function Details({ torrent, onOperation, onAction, disabled, revi
         {Object.keys(data.peers || {}).length === 0 && <p className="qb-empty">No peers connected.</p>}
         {Object.entries(data.peers || {}).map(([id, peer]) => <div className="qb-file" key={id}><p className="qb-path">{peer.ip}:{peer.port}</p><small>{peer.client || 'Unknown client'} · {percent(peer.progress)}</small>{row('↓ / ↑', `${bytes(peer.dl_speed)}/s / ${bytes(peer.up_speed)}/s`)}</div>)}
       </>}
-    </div><div className="qb-detail-actions"><button className="qb-button" disabled={disabled} onClick={() => operation('location')}>Change location</button><button className="qb-button" disabled={disabled} onClick={() => operation('limits')}>Set limits</button></div>
+    </div><div className="qb-detail-actions"><button className="qb-button" disabled={disabled} onClick={() => operation('location')}>Change location</button><button className="qb-button" disabled={disabled} onClick={() => operation('limits')}>Set limits</button><button className="qb-button qb-danger" aria-label="Remove torrent" disabled={disabled} onClick={() => operation('delete')}>Remove</button></div>
   </section>;
 }

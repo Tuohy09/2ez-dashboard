@@ -2,21 +2,29 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#F5F5F3" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-daylight-glass-v1-32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-daylight-glass-v1-48.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-daylight-glass-v1.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="2ez Dashboard" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#141923" />
     <script>
       // Apply the saved canvas before the application loads to avoid a light flash.
       try {
         const saved = JSON.parse(localStorage.getItem('2ez-theme'));
-        if (/^#[0-9a-f]{6}$/i.test(saved?.bg)) {
+        if (localStorage.getItem('2ez-appearance-version') === 'daylight-glass-v1' && ['bg','bg2','text','accent','warn','crit'].every(key => /^#[0-9a-f]{6}$/i.test(saved?.[key]))) {
           document.documentElement.style.setProperty('--startup-bg', saved.bg);
           document.querySelector('meta[name="theme-color"]').content = saved.bg;
+          document.documentElement.dataset.appearance = saved.bg.toLowerCase() === '#141923' && saved.bg2.toLowerCase() === '#202b3b' ? 'daylight-glass' : 'saved';
         }
       } catch { /* Use the default canvas when storage is unavailable. */ }
     </script>
-    <style>html, body { background: var(--startup-bg, #F5F5F3); }</style>
-    <title>2ez-dashboard</title>
+    <style>html, body { background: var(--startup-bg, #141923); }</style>
+    <title>2ez Dashboard</title>
   </head>
   <body>
     <div id="root"></div>

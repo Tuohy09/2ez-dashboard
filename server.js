@@ -3,7 +3,7 @@ import { createUpstreamProxy } from './upstream-proxy.js'
 import { fileURLToPath } from 'url'
 import { spawnSync } from 'child_process'
 import path from 'path'
-import sysApi from './sys-metrics.js'
+import sysApi, { clearMetricsCache } from './sys-metrics.js'
 import stackManager from './stack-manager.js'
 import { createQbtProxy } from './qbt-proxy.js'
 import { createDockerManager } from './docker-manager.js'
@@ -13,20 +13,30 @@ import { createArrProxy } from './arr-proxy.js'
 import { createAccessPolicy } from './access-policy.js'
 import { attachTerminal } from './terminal-server.js'
 import { createWidgetProxy } from './widget-proxy.js'
+import { createPcProxy } from './pc-proxy.js'
+import { attachWebSocketRouter } from './websocket-router.js'
+import { createDashboardRefresh } from './dashboard-refresh.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // ── Express app ──────────────────────────────────────────────────
 const app = express()
 const access = createAccessPolicy()
+const pc = createPcProxy()
+const widgets = createWidgetProxy()
+const sonarr = createArrProxy({ service: 'sonarr' })
+const radarr = createArrProxy({ service: 'radarr' })
+const upgradeRoutes = new Map()
 app.disable('x-powered-by')
 app.use(access.middleware)
 app.get('/healthz', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }))
-app.use('/widget-api', createWidgetProxy())
+app.use('/pc-api', pc.router)
+app.use('/dashboard-api', createDashboardRefresh({ caches: [widgets.clearCache, sonarr.clearCache, radarr.clearCache, clearMetricsCache] }))
+app.use('/widget-api', widgets)
 app.use('/qbt', createQbtProxy())
 app.use('/um-api', createUnmanicProxy())
-app.use('/arr-api/sonarr', createArrProxy({ service: 'sonarr' }))
-app.use('/arr-api/radarr', createArrProxy({ service: 'radarr' }))
+app.use('/arr-api/sonarr', sonarr)
+app.use('/arr-api/radarr', radarr)
 app.use('/files-api', createFileBrowserProxy())
 app.use('/docker-api', createDockerManager())
 
@@ -57,6 +67,10 @@ const PORT = process.env.PORT || 3080
 const server = app.listen(PORT, '127.0.0.1', () => {
   console.log(`[2ez] server running on http://127.0.0.1:${PORT}`)
 })
+
+upgradeRoutes.set('/pc-api/terminal', (req, socket, head) => pc.handleUpgrade(req, socket, head, access.permits))
+attachWebSocketRouter(server, upgradeRoutes)
+server.on('close', pc.close)
 
 // ── WebSocket terminal ────────────────────────────────────────────
 // Spawns an interactive shell via node-pty and pipes it over a
@@ -125,6 +139,6 @@ async function setupTerminal(httpServer) {
     : { mode: 'container', label: 'container', detail: `${path.basename(shell.file)} inside the dashboard container` })
   console.log(`[terminal] shell mode: ${terminalInfo.mode} — ${terminalInfo.detail}`)
 
-  attachTerminal({ httpServer, WebSocketServer, pty, shell, permits: access.permits })
+  attachTerminal({ httpServer, WebSocketServer, pty, shell, permits: access.permits, upgradeRoutes })
 }
 setupTerminal(server)

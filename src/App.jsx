@@ -1,6 +1,15 @@
-import { lazy, Suspense, useState, useEffect, useRef, useCallback, forwardRef, createContext, useContext } from "react";
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useCallback, useId, forwardRef, createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import TWOEZ_CSS from "./2ez.css?raw";
+import NIGHT_ROOM_CSS from "./night-room.css?raw";
+import "./daylight-glass.css";
+import INTERACTION_CSS from "./ui/interactions.css?raw";
+import useDialog from "./ui/useDialog";
+import Screen from "./ui/Screen";
+import RefreshButton from "./ui/RefreshButton";
+const HomeWorkspace = lazy(() => import("./home/HomeWorkspace"));
+import { HOME_BLOCKS } from "./home/layout";
+import { trackInputModality } from "./ui/inputModality";
 const DockerManager = lazy(() => import("./docker/DockerManager"));
 const QBittorrentPage = lazy(() => import("./qbittorrent/QBittorrentPage"));
 const UnmanicPage = lazy(() => import("./unmanic/UnmanicPage"));
@@ -8,6 +17,8 @@ const FileBrowserPage = lazy(() => import("./files/FileBrowserPage"));
 import { unmanicRequest } from "./unmanic/api";
 const ArrPage = lazy(() => import("./arr/ArrPage"));
 import ArrWidget from "./arr/ArrWidget";
+import PcWidget from "./pc/PcWidget";
+const PcPage = lazy(() => import("./pc/PcPage"));
 
 // ─── ANIMATION GATE ──────────────────────────────────────────────
 let appMounted = false;
@@ -20,7 +31,7 @@ const POLL_INTERVAL = 2000;
 const SVC = {
   "pc-command-centre": { id: "pc-command-centre", name: "PC Command Centre", url: "https://2ez.dinosaur-banana.ts.net:8443", abbr: "PC", col: "#3B82F6", desc: "PC controls & monitoring" },
   audiomuse:   { id: "audiomuse",   name: "AudioMuse AI",   url: "https://2ez.dinosaur-banana.ts.net:8001",        abbr: "AM", col: "#A855F7", desc: "Music analysis & playlists" },
-  lrcgen:      { id: "lrcgen",      name: "LRC Generator",  url: "https://2ez.dinosaur-banana.ts.net/lrcgen/",    abbr: "LG", col: "#F59E0B", desc: "Synced lyrics generator"    },
+  lrcgen:      { id: "lrcgen",      name: "ezlrc",          url: "https://2ez.dinosaur-banana.ts.net/ezlrc/",     abbr: "EL", col: "#F59E0B", desc: "Synced lyrics generator"    },
   notifiarr:   { id: "notifiarr",   name: "Notifiarr",      url: "http://2ez.dinosaur-banana.ts.net:5454",        abbr: "NF", col: "#EC4899", desc: "Notifications & integrations" },
   upsnap:      { id: "upsnap",      name: "UpSnap",         url: "http://2ez.dinosaur-banana.ts.net:8090",        abbr: "UP", col: "#22D3A7", desc: "Wake-on-LAN devices"       },
   cronicle:    { id: "cronicle",    name: "Cronicle",       url: "http://2ez.dinosaur-banana.ts.net:3012",        abbr: "CR", col: "#3B82F6", desc: "Scheduled jobs"            },
@@ -48,11 +59,12 @@ const SVC = {
 
 // ─── SERVICE SEARCH INDEX ────────────────────────────────────────
 const SERVICE_INDEX = [
+  { svcId: "pc-command-centre", page: "pc", pageLabel: "Gaming PC" },
   { svcId: "sonarr", page: "sonarr", pageLabel: "Sonarr" },
   { svcId: "radarr", page: "radarr", pageLabel: "Radarr" },
   ...["prowlarr","bazarr","beetsflask","slskd","lrcget","audiomuse","lrcgen"].map(id => ({ svcId: id, page: "media-auto", pageLabel: "Media Automation" })),
   ...["jellyfin","navidrome","seerr","immich","nextcloud"].map(id => ({ svcId: id, page: "media-srv", pageLabel: "Media Server" })),
-  ...["cockpit","dockge","speedtest","uptimekuma","wud","notifiarr","upsnap","cronicle","pc-command-centre"].map(id => ({ svcId: id, page: "mgmt", pageLabel: "Management" })),
+  ...["cockpit","dockge","speedtest","uptimekuma","wud","notifiarr","upsnap","cronicle"].map(id => ({ svcId: id, page: "mgmt", pageLabel: "Management" })),
   { svcId: "qbt",     page: "qbittorrent", pageLabel: "qBittorrent" },
   { svcId: "unmanic", page: "unmanic", pageLabel: "Unmanic" },
   { svcId: "filebrowser", page: "files", pageLabel: "Files" },
@@ -60,9 +72,26 @@ const SERVICE_INDEX = [
 
 function openService(event, id) {
   recordServiceClick(id);
-  if (["qbt", "unmanic", "filebrowser", "sonarr", "radarr"].includes(id) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+  if (["qbt", "unmanic", "filebrowser", "sonarr", "radarr", "pc-command-centre"].includes(id) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
-    window.dispatchEvent(new CustomEvent("2ez-navigate", { detail: id === "qbt" ? "qbittorrent" : id === "filebrowser" ? "files" : id }));
+    window.dispatchEvent(new CustomEvent("2ez-navigate", { detail: id === "pc-command-centre" ? "pc" : id === "qbt" ? "qbittorrent" : id === "filebrowser" ? "files" : id }));
+  }
+}
+
+// Retain this tab's settings when the browser denies storage or its quota is full.
+const sessionPreferences = new Map();
+
+function readPreference(key) {
+  if (sessionPreferences.has(key)) return sessionPreferences.get(key);
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function savePreference(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    sessionPreferences.delete(key);
+  } catch {
+    sessionPreferences.set(key, value);
   }
 }
 
@@ -74,7 +103,7 @@ const CLICKS_EVENT = "2ez-clicks-updated";
 
 function readServiceClicks() {
   try {
-    const p = JSON.parse(localStorage.getItem(CLICKS_KEY) || "{}");
+    const p = JSON.parse(readPreference(CLICKS_KEY) || "{}");
     return (p && typeof p === "object" && !Array.isArray(p)) ? p : {};
   } catch { return {}; }
 }
@@ -84,7 +113,7 @@ function recordServiceClick(id) {
   const data = readServiceClicks();
   const cur = data[id] || { count: 0, last: 0 };
   data[id] = { count: cur.count + 1, last: Date.now() };
-  try { localStorage.setItem(CLICKS_KEY, JSON.stringify(data)); } catch { /* storage full/blocked */ }
+  savePreference(CLICKS_KEY, JSON.stringify(data));
   try { window.dispatchEvent(new CustomEvent(CLICKS_EVENT)); } catch { /* no window */ }
 }
 
@@ -167,92 +196,6 @@ function SvcIcon({ id, color, size = 20 }) {
   );
 }
 
-// ─── MOCK DATA ───────────────────────────────────────────────────
-const MOCK_CONTAINERS = [
-  { name: "jellyfin",      cpu: 2.1,  mem: 512e6,  net_rx: 3.2e6,  net_tx: 0.8e6,  uptime: "14d 3h" },
-  { name: "navidrome",     cpu: 0.3,  mem: 128e6,  net_rx: 0.1e6,  net_tx: 0.05e6, uptime: "14d 3h" },
-  { name: "sonarr",        cpu: 0.8,  mem: 256e6,  net_rx: 0.4e6,  net_tx: 0.2e6,  uptime: "14d 3h" },
-  { name: "radarr",        cpu: 0.6,  mem: 245e6,  net_rx: 0.3e6,  net_tx: 0.15e6, uptime: "14d 3h" },
-  { name: "prowlarr",      cpu: 0.4,  mem: 167e6,  net_rx: 0.2e6,  net_tx: 0.1e6,  uptime: "14d 3h" },
-  { name: "bazarr",        cpu: 0.1,  mem: 89e6,   net_rx: 0.05e6, net_tx: 0.02e6, uptime: "14d 3h" },
-  { name: "qbittorrent",   cpu: 1.4,  mem: 312e6,  net_rx: 8.5e6,  net_tx: 5.2e6,  uptime: "14d 3h" },
-  { name: "caddy",         cpu: 0.1,  mem: 34e6,   net_rx: 0.5e6,  net_tx: 0.4e6,  uptime: "14d 3h" },
-  { name: "gluetun",       cpu: 0.3,  mem: 45e6,   net_rx: 9.1e6,  net_tx: 6.3e6,  uptime: "14d 3h" },
-  { name: "unmanic",       cpu: 0.0,  mem: 156e6,  net_rx: 0.02e6, net_tx: 0.01e6, uptime: "5d 12h" },
-  { name: "slskd",         cpu: 0.2,  mem: 112e6,  net_rx: 1.2e6,  net_tx: 0.8e6,  uptime: "14d 3h" },
-  { name: "seerr",         cpu: 0.1,  mem: 198e6,  net_rx: 0.3e6,  net_tx: 0.2e6,  uptime: "14d 3h" },
-  { name: "nextcloud",     cpu: 0.5,  mem: 278e6,  net_rx: 0.4e6,  net_tx: 0.6e6,  uptime: "14d 3h" },
-  { name: "immich_server", cpu: 1.2,  mem: 445e6,  net_rx: 1.5e6,  net_tx: 2.1e6,  uptime: "14d 3h" },
-  { name: "glances",       cpu: 0.8,  mem: 98e6,   net_rx: 0.2e6,  net_tx: 0.1e6,  uptime: "14d 3h" },
-  { name: "uptime-kuma",   cpu: 0.2,  mem: 78e6,   net_rx: 0.15e6, net_tx: 0.08e6, uptime: "14d 3h" },
-  { name: "dockge",        cpu: 0.1,  mem: 45e6,   net_rx: 0.08e6, net_tx: 0.04e6, uptime: "14d 3h" },
-];
-
-const generateMockData = (prev) => {
-  const jitter = (base, range) => base + (Math.random() - 0.5) * range;
-  const prevCpu = prev?.cpu?.total || 24;
-  const prevLan = prev?.network?.lan || {};
-  const prevTs  = prev?.network?.ts  || {};
-  return {
-    cpu: {
-      total: Math.max(1, Math.min(100, jitter(prevCpu, 8))),
-      cores: Array.from({ length: 10 }, (_, i) =>
-        Math.max(1, Math.min(100, jitter(prev?.cpu?.cores?.[i] || 15 + Math.random() * 30, 12)))
-      ),
-      model: "Intel Core i5-14400",
-      freq: 4198,
-    },
-    mem: {
-      percent: Math.max(20, Math.min(85, jitter(prev?.mem?.percent || 42, 3))),
-      used: 10.1 * 1024 * 1024 * 1024,
-      total: 24 * 1024 * 1024 * 1024,
-    },
-    memswap: {
-      percent: Math.max(0, Math.min(90, jitter(prev?.memswap?.percent || 14, 4))),
-      used: 1.1 * 1024 * 1024 * 1024,
-      total: 8 * 1024 * 1024 * 1024,
-      sin:  Math.max(0, jitter(prev?.memswap?.sin  || 0, 1e5)),
-      sout: Math.max(0, jitter(prev?.memswap?.sout || 0, 1e5)),
-    },
-    sensors: [
-      { label: "Package", value: Math.max(30, Math.min(85, jitter(prev?.sensors?.[0]?.value || 48, 4))), unit: "C" },
-      { label: "Core 0",  value: Math.max(30, Math.min(85, jitter(prev?.sensors?.[1]?.value || 45, 3))), unit: "C" },
-      { label: "Core 1",  value: Math.max(30, Math.min(85, jitter(prev?.sensors?.[2]?.value || 43, 3))), unit: "C" },
-    ],
-    uptime: "12d 7h 34m",
-    fs: [
-      { mnt_point: "/",              device_name: "/dev/nvme0n1p2", percent: 34, used: 45.2 * 1e9,  size: 233.4 * 1e9 },
-      { mnt_point: "/mnt/ironwolf",  device_name: "/dev/sda1",      percent: 61, used: 4.5 * 1e12,  size: 7.3 * 1e12  },
-    ],
-    diskio: [
-      { disk_name: "nvme0n1", read_bytes: jitter(prev?.diskio?.[0]?.read_bytes || 2.1e6, 1e6),  write_bytes: jitter(prev?.diskio?.[0]?.write_bytes || 0.8e6, 5e5) },
-      { disk_name: "sda",     read_bytes: jitter(prev?.diskio?.[1]?.read_bytes || 45e6,  20e6), write_bytes: jitter(prev?.diskio?.[1]?.write_bytes || 12e6,  8e6) },
-    ],
-    network: {
-      lan: { rx: Math.max(0, jitter(prevLan.rx || 2.4e6, 1.5e6)), tx: Math.max(0, jitter(prevLan.tx || 0.8e6, 0.5e6)) },
-      ts:  { rx: Math.max(0, jitter(prevTs.rx  || 0.3e6, 0.1e6)), tx: Math.max(0, jitter(prevTs.tx  || 0.1e6, 0.05e6)) },
-    },
-    docker: MOCK_CONTAINERS.map((c) => {
-      const p = prev?.docker?.find((d) => d.name === c.name) || c;
-      return {
-        name: c.name,
-        status: "running",
-        cpu: Math.max(0, Math.min(100, jitter(p.cpu, c.cpu * 0.5 + 0.1))),
-        mem: c.mem,
-        net_rx: Math.max(0, jitter(p.net_rx, c.net_rx * 0.3)),
-        net_tx: Math.max(0, jitter(p.net_tx, c.net_tx * 0.3)),
-        uptime: c.uptime,
-      };
-    }),
-    processes: [
-      { pid: 1,    name: "systemd",   username: "root",   cpu_percent: 0.0, memory_percent: 0.1, num_threads: 1,  status: "S", cmdline: ["/sbin/init"] },
-      { pid: 1234, name: "python3",   username: "root",   cpu_percent: jitter(12, 4), memory_percent: 2.3, num_threads: 4,  status: "S", cmdline: ["python3", "glances"] },
-      { pid: 5678, name: "jellyfin",  username: "tuohy",  cpu_percent: jitter(6, 3),  memory_percent: 4.1, num_threads: 32, status: "S", cmdline: ["/usr/bin/jellyfin"] },
-      { pid: 910,  name: "nginx",     username: "www-data", cpu_percent: 0.2, memory_percent: 0.3, num_threads: 2, status: "S", cmdline: ["nginx", "-g", "daemon off;"] },
-    ],
-  };
-};
-
 // ─── HELPERS ─────────────────────────────────────────────────────
 const fmt = {
   bytes: (b) => {
@@ -325,7 +268,9 @@ const GLOBAL_CSS = `
   .search-bar-input::placeholder { color: var(--text-dim); }
   .search-bar-input::-webkit-search-cancel-button { display: none; }
   .search-icon-btn { display: none; background: none; border: none; color: var(--text-dim); cursor: pointer; padding: 6px; border-radius: 8px; align-items: center; justify-content: center; transition: color 0.15s, background 0.15s; flex-shrink: 0; }
+  @media (hover: hover) and (pointer: fine) {
   .search-icon-btn:hover { color: var(--text); background: rgba(255,255,255,0.07); }
+}
   .search-mobile-overlay { display: none; }
 
   /* ── Live badge ── */
@@ -339,10 +284,14 @@ const GLOBAL_CSS = `
 
   /* ── Card ── */
   .card { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 18px; box-shadow: var(--card-shadow); backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%); transition: background 0.28s ease, border-color 0.28s ease, box-shadow 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); height: 100%; box-sizing: border-box; overflow: hidden; }
+  @media (hover: hover) and (pointer: fine) {
   .card:hover { background: var(--card-hover); border-color: rgba(255,255,255,0.20); box-shadow: var(--card-shadow-hover); transform: translateY(-4px); }
+}
   .card-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dim); font-weight: 600; margin-bottom: 14px; }
   .card-clickable { cursor: pointer; }
+  @media (hover: hover) and (pointer: fine) {
   .card-clickable:hover { border-color: rgba(34, 211, 167, 0.35) !important; box-shadow: var(--card-shadow-hover), 0 0 0 1px rgba(34,211,167,0.18) !important; }
+}
 
   /* ── Typography ── */
   .mono { font-family: var(--mono); }
@@ -361,7 +310,9 @@ const GLOBAL_CSS = `
   .docker-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
   @media (max-width: 600px) { .docker-grid { grid-template-columns: 1fr; } }
   .docker-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); transition: background 0.2s ease, border-color 0.2s ease; }
+  @media (hover: hover) and (pointer: fine) {
   .docker-item:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.11); }
+}
   .docker-dot-wrap { flex-shrink: 0; }
   .docker-dot { width: 7px; height: 7px; border-radius: 50%; }
   .dot-live { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
@@ -395,22 +346,30 @@ const GLOBAL_CSS = `
 
   /* ── Close button ── */
   .close-btn { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.04); border: 1px solid var(--card-border); border-radius: 8px; padding: 6px 12px; color: var(--text-dim); font-family: var(--font); font-size: 12px; font-weight: 500; cursor: pointer; transition: background 0.2s, color 0.2s, border-color 0.2s; }
+  @media (hover: hover) and (pointer: fine) {
   .close-btn:hover { background: rgba(255,255,255,0.07); color: var(--text); border-color: rgba(255,255,255,0.12); }
+}
 
   /* ── Container detail ── */
   .container-detail { width: 100%; }
   .ct-col-header { display: inline-flex; align-items: center; cursor: pointer; user-select: none; transition: color 0.15s; white-space: nowrap; }
+  @media (hover: hover) and (pointer: fine) {
   .ct-col-header:hover { color: var(--text); }
+}
   .ct-col-active { color: var(--accent) !important; }
   .ct-header { display: grid; grid-template-columns: 1fr 180px 100px 120px 120px 90px; padding: 5px 10px 8px; gap: 12px; font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dim); font-weight: 600; border-bottom: 1px solid var(--card-border); margin-bottom: 2px; }
   .ct-row { display: grid; grid-template-columns: 1fr 180px 100px 120px 120px 90px; align-items: center; padding: 9px 10px; gap: 12px; border-radius: 8px; transition: background 0.2s; }
+  @media (hover: hover) and (pointer: fine) {
   .ct-row:hover { background: rgba(255,255,255,0.025); }
+}
   @media (max-width: 900px) { .ct-header, .ct-row { grid-template-columns: 1fr 120px 90px 100px 100px 70px; gap: 8px; } }
   @media (max-width: 600px) { .ct-header { display: none; } .ct-row { grid-template-columns: 1fr auto; } .ct-row > *:nth-child(n+3) { display: none; } }
 
   /* ── Hamburger button ── */
   .hamburger-btn { background: none; border: none; color: var(--text-dim); cursor: pointer; padding: 8px; border-radius: 10px; display: flex; align-items: center; justify-content: center; transition: background 0.2s, color 0.2s; flex-shrink: 0; }
+  @media (hover: hover) and (pointer: fine) {
   .hamburger-btn:hover { background: var(--card-hover); color: var(--text); }
+}
 
   /* ── Bottom tab bar (mobile only) ── */
   .bottom-tab-bar { display: none; }
@@ -434,7 +393,9 @@ const GLOBAL_CSS = `
   .nav-header-sub { font-size: 11px; color: var(--text-dim); margin-top: 1px; }
   .nav-section-lbl { padding: 18px 20px 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 2px; color: var(--text-dim); font-weight: 600; }
   .nav-item { display: flex; align-items: center; gap: 12px; padding: 10px 20px; cursor: pointer; background: none; border: none; color: var(--text-dim); font-family: var(--font); font-size: 14px; font-weight: 500; width: 100%; text-align: left; transition: background 0.15s, color 0.15s; border-radius: 0; }
+  @media (hover: hover) and (pointer: fine) {
   .nav-item:hover { background: rgba(255,255,255,0.03); color: var(--text); }
+}
   .nav-item.active { color: var(--accent); background: var(--accent-dim); }
   .nav-item-icon { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 11px; font-weight: 700; flex-shrink: 0; box-shadow: 0 3px 10px rgba(0,0,0,0.3); }
 
@@ -444,14 +405,18 @@ const GLOBAL_CSS = `
 
   /* ── Service card ── */
   .svc-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 18px; text-decoration: none; color: var(--text); box-shadow: var(--card-shadow); backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%); transition: background 0.28s, border-color 0.28s, box-shadow 0.28s, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); cursor: pointer; height: 100%; box-sizing: border-box; overflow: hidden; }
+  @media (hover: hover) and (pointer: fine) {
   .svc-card:hover { background: var(--card-hover); border-color: rgba(255,255,255,0.22); box-shadow: var(--card-shadow-hover); transform: translateY(-5px); }
+}
   .svc-icon { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-weight: 700; font-size: 12px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(0,0,0,0.35); }
   .svc-name { font-size: 14px; font-weight: 600; line-height: 1.2; }
   .svc-desc { font-size: 11px; color: var(--text-dim); line-height: 1.4; }
 
   /* ── Live service card ── */
   .live-svc-card { display: flex; flex-direction: column; gap: 12px; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 18px; text-decoration: none; color: var(--text); box-shadow: var(--card-shadow); backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%); transition: background 0.28s, border-color 0.28s, box-shadow 0.28s, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); cursor: pointer; height: 100%; box-sizing: border-box; overflow: hidden; }
+  @media (hover: hover) and (pointer: fine) {
   .live-svc-card:hover { background: var(--card-hover); border-color: rgba(255,255,255,0.22); box-shadow: var(--card-shadow-hover); transform: translateY(-5px); }
+}
   .live-svc-top { display: flex; align-items: center; gap: 12px; }
   .live-svc-name { font-size: 14px; font-weight: 600; }
   .live-svc-desc { font-size: 11px; color: var(--text-dim); }
@@ -479,7 +444,9 @@ const GLOBAL_CSS = `
   .home-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 28px; }
   .home-mini-grid { display: flex; flex-direction: column; gap: 8px; }
   .home-mini-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--card-border); box-shadow: var(--card-shadow); backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%); text-decoration: none; color: var(--text); transition: background 0.24s, border-color 0.24s, transform 0.24s cubic-bezier(0.22,1,0.36,1); }
+  @media (hover: hover) and (pointer: fine) {
   .home-mini-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.16); }
+}
   .home-mini-icon { width: 36px; height: 36px; border-radius: 11px; box-shadow: 0 4px 12px rgba(0,0,0,0.35); }
   .home-mini-name { font-size: 14px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .home-mini-sub { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
@@ -492,7 +459,9 @@ const GLOBAL_CSS = `
   .home-net-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
   .home-range-selector { display: inline-flex; gap: 2px; padding: 3px; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); border-radius: 11px; flex-shrink: 0; }
   .home-range-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: none; cursor: pointer; font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--text-dim); padding: 6px 12px; border-radius: 8px; transition: background 0.18s, color 0.18s; }
+  @media (hover: hover) and (pointer: fine) {
   .home-range-btn:hover { color: var(--text); }
+}
   .home-range-btn.active { background: var(--accent-dim); color: var(--accent); }
   .home-range-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse-dot 1.8s ease-in-out infinite; }
   .home-net-chart-wrap { position: relative; width: 100%; }
@@ -513,10 +482,14 @@ const GLOBAL_CSS = `
   .home-widgets-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
   .home-widgets-actions { display: flex; gap: 8px; }
   .home-add-widget-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(34,211,167,0.3); border-radius: 10px; padding: 8px 14px; font-family: var(--font); font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.18s, border-color 0.18s; }
+  @media (hover: hover) and (pointer: fine) {
   .home-add-widget-btn:hover { background: rgba(34,211,167,0.2); border-color: rgba(34,211,167,0.5); }
+}
   .home-edit-order-btn { display: none; align-items: center; background: rgba(255,255,255,0.05); color: var(--text-dim); border: 1px solid var(--card-border); border-radius: 10px; padding: 8px 14px; font-family: var(--font); font-size: 13px; font-weight: 500; cursor: pointer; }
   .home-widgets-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; width: 100%; padding: 40px 16px; border-radius: 16px; border: 1px dashed var(--card-border); background: transparent; color: var(--text-dim); font-size: 13px; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
+  @media (hover: hover) and (pointer: fine) {
   .home-widgets-empty:hover { border-color: rgba(34,211,167,0.4); color: var(--accent); }
+}
   .home-widgets-empty svg { opacity: 0.5; }
 
   .home-widget-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; align-items: start; }
@@ -527,11 +500,19 @@ const GLOBAL_CSS = `
   .home-widget > .card, .home-widget > .svc-card, .home-widget > .live-svc-card { height: 100%; box-sizing: border-box; }
   .home-widget-handle { position: absolute; top: 8px; left: 8px; width: 22px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--text-dim); opacity: 0; cursor: grab; z-index: 11; border-radius: 6px; background: rgba(8,12,18,0.6); transition: opacity 0.16s; }
   .home-widget-handle:active { cursor: grabbing; }
+  @media (hover: hover) and (pointer: fine) {
   .home-widget:hover .home-widget-handle { opacity: 0.65; }
+}
+  @media (hover: hover) and (pointer: fine) {
   .home-widget-handle:hover { opacity: 1 !important; color: var(--text); }
+}
   .home-widget-remove { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--text-dim); opacity: 0; cursor: pointer; z-index: 11; border-radius: 7px; border: 1px solid var(--card-border); background: rgba(8,12,18,0.7); transition: opacity 0.16s, background 0.16s, color 0.16s; }
+  @media (hover: hover) and (pointer: fine) {
   .home-widget:hover .home-widget-remove { opacity: 0.8; }
+}
+  @media (hover: hover) and (pointer: fine) {
   .home-widget-remove:hover { opacity: 1; background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.5); color: var(--crit); }
+}
 
   /* ── Add-widget drawer ── */
   .widget-drawer-backdrop { position: fixed; inset: 0; z-index: 1200; background: rgba(0,0,0,0.5); backdrop-filter: blur(3px); display: flex; justify-content: flex-end; animation: page-fade 0.2s ease-out both; }
@@ -544,7 +525,9 @@ const GLOBAL_CSS = `
   .widget-cat-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--accent); font-weight: 600; margin-bottom: 10px; }
   .widget-cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .widget-chip { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 11px; background: rgba(255,255,255,0.04); border: 1px solid var(--card-border); color: var(--text); font-family: var(--font); font-size: 13px; cursor: pointer; text-align: left; transition: background 0.16s, border-color 0.16s, transform 0.16s; }
+  @media (hover: hover) and (pointer: fine) {
   .widget-chip:hover { background: rgba(255,255,255,0.08); transform: translateY(-1px); }
+}
   .widget-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
   .widget-chip-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .widget-chip-action { font-size: 15px; font-weight: 700; color: var(--text-dim); flex-shrink: 0; width: 16px; text-align: center; }
@@ -555,7 +538,9 @@ const GLOBAL_CSS = `
   .dk-controls { display: flex; gap: 10px; flex-wrap: wrap; }
   .dk-seg { display: inline-flex; gap: 2px; padding: 3px; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); border-radius: 10px; }
   .dk-seg-btn { background: none; border: none; cursor: pointer; font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--text-dim); padding: 6px 11px; border-radius: 7px; transition: background 0.16s, color 0.16s; white-space: nowrap; }
+  @media (hover: hover) and (pointer: fine) {
   .dk-seg-btn:hover { color: var(--text); }
+}
   .dk-seg-btn.active { background: var(--accent-dim); color: var(--accent); }
   .dk-error { padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(239,68,68,0.3); background: rgba(239,68,68,0.1); color: var(--crit); font-size: 13px; margin-bottom: 14px; }
   .dk-empty { padding: 40px; text-align: center; color: var(--text-dim); font-size: 13px; }
@@ -567,7 +552,9 @@ const GLOBAL_CSS = `
   .dk-item { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; box-shadow: var(--card-shadow); overflow: hidden; transition: border-color 0.2s; }
   .dk-item.open { border-color: rgba(36,150,237,0.4); }
   .dk-body-row { height: 52px; cursor: pointer; transition: background 0.15s; }
+  @media (hover: hover) and (pointer: fine) {
   .dk-body-row:hover { background: rgba(255,255,255,0.03); }
+}
   .dk-dot-cell { display: flex; align-items: center; justify-content: center; }
   .dk-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dk-col-img { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -575,11 +562,19 @@ const GLOBAL_CSS = `
   .dk-col-act { justify-self: end; }
   .dk-actions { display: flex; gap: 5px; }
   .dk-act { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.04); color: var(--text-dim); cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s; flex-shrink: 0; }
+  @media (hover: hover) and (pointer: fine) {
   .dk-act:hover:not(:disabled) { background: rgba(255,255,255,0.09); color: var(--text); }
+}
   .dk-act:disabled { opacity: 0.5; cursor: default; }
+  @media (hover: hover) and (pointer: fine) {
   .dk-act.dk-start:hover:not(:disabled) { color: var(--accent); border-color: rgba(34,211,167,0.5); background: rgba(34,211,167,0.12); }
+}
+  @media (hover: hover) and (pointer: fine) {
   .dk-act.dk-stop:hover:not(:disabled) { color: var(--warn); border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.12); }
+}
+  @media (hover: hover) and (pointer: fine) {
   .dk-act.dk-del:hover:not(:disabled) { color: var(--crit); border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.12); }
+}
   .dk-spinner { width: 13px; height: 13px; border: 2px solid rgba(255,255,255,0.25); border-top-color: var(--accent); border-radius: 50%; animation: dk-spin 0.7s linear infinite; }
   @keyframes dk-spin { to { transform: rotate(360deg); } }
 
@@ -604,11 +599,15 @@ const GLOBAL_CSS = `
   .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
   .confirm-cancel { background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); color: var(--text); border-radius: 9px; padding: 8px 16px; font-family: var(--font); font-size: 13px; cursor: pointer; }
   .confirm-danger { background: var(--crit); border: 1px solid var(--crit); color: #fff; border-radius: 9px; padding: 8px 16px; font-family: var(--font); font-size: 13px; font-weight: 600; cursor: pointer; }
+  @media (hover: hover) and (pointer: fine) {
   .confirm-danger:hover { filter: brightness(1.1); }
+}
 
   /* ── Terminal ── */
   .term-header-btn { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text-dim); cursor: pointer; transition: background 0.16s, color 0.16s, border-color 0.16s; flex-shrink: 0; }
+  @media (hover: hover) and (pointer: fine) {
   .term-header-btn:hover { background: var(--accent-dim); color: var(--accent); border-color: rgba(34,211,167,0.4); }
+}
   .term-badge { font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--accent); background: var(--accent-dim); border: 1px solid rgba(34,211,167,0.25); border-radius: 6px; padding: 1px 7px; letter-spacing: 0.5px; }
   .term-card { display: flex; flex-direction: column; padding: 14px; }
   .term-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
@@ -659,7 +658,9 @@ const GLOBAL_CSS = `
   /* ── Settings cog button ── */
   .nav-footer { margin-top: auto; padding: 12px 16px 16px; border-top: 1px solid var(--card-border); }
   .settings-cog-btn { display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; border: none; cursor: pointer; padding: 8px 10px; border-radius: 8px; color: var(--text-dim); font-family: var(--font); font-size: 13px; transition: background 0.15s, color 0.15s; }
+  @media (hover: hover) and (pointer: fine) {
   .settings-cog-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+}
   .settings-cog-btn svg { flex-shrink: 0; }
 
   /* ── Settings panel ── */
@@ -674,7 +675,9 @@ const GLOBAL_CSS = `
   /* ── Theme tiles ── */
   .theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .theme-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; background: transparent; border: 2px solid transparent; border-radius: 10px; padding: 8px 4px; cursor: pointer; transition: border-color 0.15s; }
+  @media (hover: hover) and (pointer: fine) {
   .theme-tile:hover { border-color: rgba(255,255,255,0.2); }
+}
   .theme-tile.active { border-color: var(--accent); }
   .theme-swatch { width: 44px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; gap: 3px; overflow: hidden; }
   .theme-swatch-dot { width: 8px; height: 8px; border-radius: 50%; }
@@ -688,7 +691,9 @@ const GLOBAL_CSS = `
   .color-input-wrap input[type=color] { width: 32px; height: 24px; border: none; border-radius: 4px; cursor: pointer; padding: 0; background: none; }
   .color-hex { font-family: var(--mono); font-size: 11px; color: var(--text-dim); width: 52px; }
   .reset-btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); color: var(--text-dim); font-family: var(--font); font-size: 10px; padding: 3px 8px; border-radius: 4px; cursor: pointer; transition: background 0.12s; }
+  @media (hover: hover) and (pointer: fine) {
   .reset-btn:hover { background: rgba(255,255,255,0.12); color: var(--text); }
+}
 
   /* ── Drag-and-drop ── */
   .drag-item { cursor: grab; position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -706,7 +711,9 @@ const GLOBAL_CSS = `
 
   /* ── Edit Layout button (mobile only) ── */
   .edit-layout-btn { display: none; background: none; border: none; color: var(--text-dim); cursor: pointer; padding: 6px; border-radius: 8px; transition: background 0.2s, color 0.2s; align-items: center; justify-content: center; flex-shrink: 0; }
+  @media (hover: hover) and (pointer: fine) {
   .edit-layout-btn:hover { background: var(--card-hover); color: var(--text); }
+}
   @media (max-width: 767px) { .edit-layout-btn { display: flex; } }
 
   /* ── Layout edit modal ── */
@@ -723,23 +730,33 @@ const GLOBAL_CSS = `
   .layout-modal-arrow:disabled { opacity: 0.2; cursor: default; }
   .layout-modal-footer { padding: 14px 20px 6px; border-top: 1px solid rgba(255,255,255,0.08); flex-shrink: 0; display: flex; gap: 10px; }
   .layout-modal-save { flex: 1; background: var(--accent); color: #0a0e15; border: none; border-radius: 12px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: var(--font); transition: opacity 0.15s; }
+  @media (hover: hover) and (pointer: fine) {
   .layout-modal-save:hover { opacity: 0.88; }
+}
   .layout-modal-cancel { flex: 1; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); color: var(--text-dim); border-radius: 12px; padding: 14px; font-size: 15px; font-weight: 600; cursor: pointer; font-family: var(--font); transition: background 0.15s, color 0.15s; }
+  @media (hover: hover) and (pointer: fine) {
   .layout-modal-cancel:hover { background: rgba(255,255,255,0.11); color: var(--text); }
+}
 
   /* ── Size overlay for sub-page draggable grid ── */
   .size-overlay { position: absolute; top: 8px; right: 8px; z-index: 10; opacity: 0; transition: opacity 0.18s; pointer-events: none; }
+  @media (hover: hover) and (pointer: fine) {
   .drag-item:hover .size-overlay { opacity: 1; pointer-events: auto; }
+}
 
   /* ── Card size control ── */
   .size-ctrl { display: flex; gap: 2px; align-items: center; flex-shrink: 0; }
   .size-btn { width: 20px; height: 18px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.08); background: transparent; color: var(--text-dim); font-family: var(--mono); font-size: 9px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.12s, color 0.12s, border-color 0.12s; padding: 0; }
+  @media (hover: hover) and (pointer: fine) {
   .size-btn:hover { background: rgba(255,255,255,0.08); color: var(--text); border-color: rgba(255,255,255,0.16); }
+}
   .size-btn.sz-active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
 
   /* ── Alerts button & badge ── */
   .alerts-nav-btn { display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; border: none; cursor: pointer; padding: 8px 10px; border-radius: 8px; color: var(--text-dim); font-family: var(--font); font-size: 13px; transition: background 0.15s, color 0.15s; }
+  @media (hover: hover) and (pointer: fine) {
   .alerts-nav-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+}
   .alerts-nav-btn svg { flex-shrink: 0; }
   .alert-count-badge { margin-left: auto; min-width: 18px; height: 18px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; padding: 0 5px; }
   .alert-count-badge.crit { background: var(--crit); color: #fff; }
@@ -759,11 +776,12 @@ const GLOBAL_CSS = `
   /* ── Notification bell ── */
   .bell-wrap { position: relative; }
   .bell-btn { position: relative; background: transparent; border: none; cursor: pointer; color: var(--text-dim); padding: 6px; border-radius: 8px; display: flex; align-items: center; justify-content: center; transition: color 0.15s, background 0.15s; }
+  @media (hover: hover) and (pointer: fine) {
   .bell-btn:hover { color: var(--text); background: rgba(255,255,255,0.07); }
+}
   .bell-badge { position: absolute; top: 1px; right: 1px; min-width: 14px; height: 14px; background: var(--crit); border-radius: 7px; font-size: 8px; font-weight: 800; color: #fff; display: flex; align-items: center; justify-content: center; padding: 0 3px; border: 1.5px solid var(--bg); pointer-events: none; }
 
   /* ── Process modal ── */
-  .proc-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); z-index: 8000; display: flex; align-items: center; justify-content: center; padding: 24px; }
   .proc-modal { background: rgba(8,12,18,0.96); border: 1px solid rgba(255,255,255,0.16); border-radius: 16px; box-shadow: 0 24px 80px rgba(0,0,0,0.7); width: 100%; max-width: 1000px; max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; }
   .proc-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
   .proc-table-wrap { overflow-y: auto; flex: 1; }
@@ -771,7 +789,9 @@ const GLOBAL_CSS = `
   .proc-table th { text-align: left; padding: 8px 12px; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); font-weight: 600; border-bottom: 1px solid rgba(255,255,255,0.1); position: sticky; top: 0; background: rgba(8,12,18,0.96); }
   .proc-table th.r, .proc-table td.r { text-align: right; }
   .proc-table td { padding: 6px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); color: var(--text); font-family: var(--font); white-space: nowrap; }
+  @media (hover: hover) and (pointer: fine) {
   .proc-table tr:hover td { background: rgba(255,255,255,0.04); }
+}
   .proc-table .mono { font-family: var(--mono); }
   .proc-table .dim { color: var(--text-dim); }
   .proc-cmd { max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
@@ -788,7 +808,9 @@ const GLOBAL_CSS = `
   .notif-item { position: relative; overflow: hidden; border-bottom: 1px solid rgba(255,255,255,0.05); }
   .notif-item:last-child { border-bottom: none; }
   .notif-item-inner { display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; cursor: pointer; transition: background 0.15s; user-select: none; }
+  @media (hover: hover) and (pointer: fine) {
   .notif-item-inner:hover { background: rgba(255,255,255,0.04); }
+}
   .notif-icon { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
   .notif-title { font-size: 12px; font-weight: 600; color: var(--text); }
   .notif-body  { font-size: 11px; color: var(--text-dim); margin-top: 2px; line-height: 1.4; }
@@ -798,7 +820,10 @@ const GLOBAL_CSS = `
   /* ── System Info Popover ── */
   .sysinfo-wrap { position: relative; display: inline-flex; align-items: center; }
   .sysinfo-btn { width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: var(--text-dim); font-size: 10px; font-style: italic; font-weight: 700; font-family: serif; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s, color 0.2s, border-color 0.2s; flex-shrink: 0; line-height: 1; padding: 0; }
-  .sysinfo-btn:hover, .sysinfo-btn.active { background: var(--accent-dim); border-color: rgba(34,211,167,0.5); color: var(--accent); }
+  @media (hover: hover) and (pointer: fine) {
+  .sysinfo-btn:hover { background: var(--accent-dim); border-color: rgba(34,211,167,0.5); color: var(--accent); }
+}
+  .sysinfo-btn.active { background: var(--accent-dim); border-color: rgba(34,211,167,0.5); color: var(--accent); }
   .sysinfo-popover { position: fixed; z-index: 9999; background: rgba(8,12,18,0.94); backdrop-filter: blur(32px) saturate(160%); border: 1px solid var(--card-border); border-radius: 14px; padding: 14px 16px; min-width: 270px; box-shadow: 0 20px 56px rgba(0,0,0,0.65), 0 4px 16px rgba(0,0,0,0.4); }
   .sysinfo-heading { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--accent); font-weight: 600; margin-bottom: 10px; }
   .sysinfo-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.05); }
@@ -812,7 +837,10 @@ const GLOBAL_CSS = `
   .search-results-drop { position: absolute; top: calc(100% + 8px); right: 0; min-width: 280px; background: rgba(8,12,18,0.96); backdrop-filter: blur(32px) saturate(160%); -webkit-backdrop-filter: blur(32px) saturate(160%); border: 1px solid rgba(255,255,255,0.18); border-radius: 14px; box-shadow: 0 12px 48px rgba(0,0,0,0.65); z-index: 5000; overflow: hidden; animation: slide-down 0.14s cubic-bezier(0.22,1,0.36,1) both; }
   .search-result-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; background: none; border: none; color: var(--text); cursor: pointer; text-align: left; transition: background 0.12s; font-family: var(--font); border-bottom: 1px solid rgba(255,255,255,0.05); }
   .search-result-item:last-child { border-bottom: none; }
-  .search-result-item:hover, .search-result-item:focus { background: rgba(255,255,255,0.07); outline: none; }
+  @media (hover: hover) and (pointer: fine) {
+  .search-result-item:hover { background: rgba(255,255,255,0.07); outline: none; }
+}
+  .search-result-item:focus { background: rgba(255,255,255,0.07); outline: none; }
   .search-result-icon { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .search-result-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
   .search-result-page { font-size: 11px; color: var(--text-dim); margin-top: 1px; }
@@ -821,7 +849,7 @@ const GLOBAL_CSS = `
 
   /* ── Card search highlight ── */
   @keyframes card-highlight-glow { 0%, 100% { box-shadow: var(--card-shadow); border-color: var(--card-border); } 25% { box-shadow: var(--card-shadow), 0 0 0 2px var(--accent), 0 0 32px rgba(34,211,167,0.5); border-color: rgba(34,211,167,0.7); } }
-  .card-highlight { animation: card-highlight-glow 1.5s ease-out forwards !important; transition: none !important; }
+  .card-highlight { animation: card-highlight-glow 1.5s ease-out forwards; transition: none; }
 `;
 
 // ─── LOGO ────────────────────────────────────────────────────────
@@ -839,7 +867,7 @@ const Logo = ({ size = 32, onClick }) => {
   const imgSize = Math.round(size * 1.68);
 
   const inner = !fallback
-    ? <img src="/logo.png" width={imgSize} height={imgSize} style={{ borderRadius: 8, objectFit: "cover", flexShrink: 0 }} alt="logo" onError={() => setFallback(true)} />
+    ? <img src="/logo-daylight-glass-v1.png" width={imgSize} height={imgSize} style={{ borderRadius: 8, objectFit: "cover", flexShrink: 0 }} alt="2ez Dashboard" onError={() => setFallback(true)} />
     : <DefaultLogoSvg size={size} />;
 
   if (onClick) {
@@ -927,11 +955,19 @@ const SearchResultItems = ({ results, query, selectResult, doGoogleSearch }) => 
   </>
 );
 
+function DashboardDialog({ className, label, onClose, children }) {
+  const { ref, close, onCancel, onBackdropClick } = useDialog(onClose);
+  return createPortal(
+    <dialog ref={ref} className={`motion-dialog ${className}`} aria-label={label} onCancel={onCancel} onClick={onBackdropClick}>
+      {children(close)}
+    </dialog>, document.body
+  );
+}
+
 function SearchBar({ navigate }) {
   const [query, setQuery] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [focused, setFocused] = useState(false);
-  const inputRef = useRef(null);
   const wrapRef = useRef(null);
 
   const results = query.trim().length > 0
@@ -946,7 +982,7 @@ function SearchBar({ navigate }) {
   const doGoogleSearch = useCallback(() => {
     const q = query.trim();
     if (!q) return;
-    window.open("https://www.google.com.au/search?q=" + encodeURIComponent(q), "_blank");
+    window.open("https://www.google.com.au/search?q=" + encodeURIComponent(q), "_blank", "noopener,noreferrer");
     setQuery("");
     setFocused(false);
     setMobileOpen(false);
@@ -957,17 +993,18 @@ function SearchBar({ navigate }) {
     setQuery("");
     setFocused(false);
     setMobileOpen(false);
-    setTimeout(() => {
+    requestAnimationFrame(() => {
+      const smooth = document.documentElement.dataset.input !== 'keyboard' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const el = document.querySelector(`[data-drag-id="${result.svcId}"], [data-sort-id="${result.svcId}"]`);
       if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.scrollIntoView({ behavior: smooth ? "smooth" : "instant", block: "center" });
         const card = el.matches(".svc-card, .live-svc-card, .card") ? el : el.querySelector(".svc-card, .live-svc-card, .card");
         if (card) {
           card.classList.add("card-highlight");
           setTimeout(() => card.classList.remove("card-highlight"), 1600);
         }
       }
-    }, 300);
+    });
   }, [navigate]);
 
   const dismiss = useCallback(() => {
@@ -975,13 +1012,14 @@ function SearchBar({ navigate }) {
   }, []);
 
   const handleKeyDown = (e) => {
-    if (e.key === "Escape") dismiss();
-    if (e.key === "Enter") doGoogleSearch();
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape" && !mobileOpen) dismiss();
+    if (e.key === "Enter") { e.preventDefault(); if (results.length) selectResult(results[0]); else doGoogleSearch(); }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      e.currentTarget.closest('.search-bar, .search-mobile-overlay')?.querySelector('.search-result-item')?.focus();
+    }
   };
-
-  useEffect(() => {
-    if (mobileOpen && inputRef.current) inputRef.current.focus();
-  }, [mobileOpen]);
 
   useEffect(() => {
     if (!focused) return;
@@ -1000,6 +1038,8 @@ function SearchBar({ navigate }) {
         <input
           className="search-bar-input"
           type="search"
+          aria-label="Find service"
+          enterKeyHint="go"
           placeholder="Find service…"
           value={query}
           onChange={e => setQuery(e.target.value)}
@@ -1012,32 +1052,34 @@ function SearchBar({ navigate }) {
           </div>
         )}
       </div>
-      <button className="search-icon-btn" onClick={() => setMobileOpen(true)} aria-label="Search">
+      <button className="search-icon-btn" onClick={() => setMobileOpen(true)} aria-label="Search" aria-haspopup="dialog">
         <SearchIcon />
       </button>
       {mobileOpen && (
-        <div className="search-mobile-overlay">
+        <DashboardDialog className="search-mobile-overlay" label="Find a service" onClose={dismiss}>{close => <>
+
           <div className="search-mobile-top">
             <div className="search-mobile-wrap">
               <span className="search-bar-icon"><SearchIcon /></span>
               <input
-                ref={inputRef}
                 className="search-bar-input"
                 type="search"
+                aria-label="Find service"
+                enterKeyHint="go"
                 placeholder="Find service…"
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
               />
             </div>
-            <button className="search-cancel-btn" onClick={dismiss}>Cancel</button>
+            <button className="search-cancel-btn" onClick={close}>Cancel</button>
           </div>
           {showDrop && (
             <div className="search-results-drop search-results-drop-mobile">
               <SearchResultItems results={results} query={query} selectResult={selectResult} doGoogleSearch={doGoogleSearch} />
             </div>
           )}
-        </div>
+        </>}</DashboardDialog>
       )}
     </>
   );
@@ -1046,25 +1088,42 @@ function SearchBar({ navigate }) {
 // ─── ANIMATED NUMBER ─────────────────────────────────────────────
 const AnimNum = ({ value, format = "pct", className = "" }) => {
   const ref = useRef(null);
-  const prevVal = useRef(value);
-  const frameRef = useRef(null);
+  const displayed = useRef(value);
 
-  useEffect(() => {
-    const start = prevVal.current;
-    const end = value;
-    const duration = 600;
-    const startTime = performance.now();
-    const animate = (now) => {
-      const elapsed = now - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const current = start + (end - start) * eased;
-      if (ref.current) ref.current.textContent = fmt[format](current);
-      if (progress < 1) frameRef.current = requestAnimationFrame(animate);
-      else prevVal.current = end;
+  useLayoutEffect(() => {
+    const node = ref.current;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const start = displayed.current;
+    const draw = current => {
+      displayed.current = current;
+      const text = fmt[format](current);
+      if (node.textContent !== text) node.textContent = text;
     };
-    frameRef.current = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frameRef.current);
+    if (start === value || reduced.matches || document.documentElement.dataset.input === 'keyboard') {
+      draw(value);
+      return;
+    }
+    let frame;
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      draw(value);
+    };
+    const startTime = performance.now();
+    const animate = now => {
+      const progress = Math.min(Math.max(0, (now - startTime) / 600), 1);
+      if (progress === 1) { draw(value); return; }
+      draw(start + (value - start) * (1 - (1 - progress) ** 3));
+      frame = requestAnimationFrame(animate);
+    };
+    draw(start);
+    frame = requestAnimationFrame(animate);
+    reduced.addEventListener('change', finish);
+    window.addEventListener('keydown', finish, { once: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      reduced.removeEventListener('change', finish);
+      window.removeEventListener('keydown', finish);
+    };
   }, [value, format]);
 
   return <span ref={ref} className={className}>{fmt[format](value)}</span>;
@@ -1154,7 +1213,9 @@ const Card = ({ title, children, delay = 0, onClick, controls }) => (
   >
     {title && (
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 8 }}>
-        <div className="card-title" style={{ margin: 0 }}>{title}</div>
+        {onClick
+          ? <button type="button" className="card-title card-open-button" aria-label={`Show ${title.toLowerCase()} details`} onClick={event => { event.stopPropagation(); onClick(); }}>{title}</button>
+          : <div className="card-title" style={{ margin: 0 }}>{title}</div>}
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           {controls}
           {onClick && (
@@ -1297,11 +1358,6 @@ function DataProvider({ children }) {
       }
     }
     function run() {
-      if (!SYS_API) {
-        setGlances(prev => generateMockData(prev));
-        setConnected(true);
-        return;
-      }
       readMetric("mem")
         .then(mem => { setGlances(prev => ({ ...prev, mem: { percent: mem?.percent || 0, used: mem?.used || 0, total: mem?.total || 0 } })); setConnected(true); })
         .catch(() => setConnected(false));
@@ -1811,6 +1867,14 @@ function SpeedtestWidget() {
 // ─── THEME SYSTEM ────────────────────────────────────────────────
 const THEMES = [
   {
+    id: "daylight-glass", name: "Daylight Glass",
+    colors: { bg: "#141923", bg2: "#202b3b", text: "#f3f6ff", accent: "#88a9ff", warn: "#e2b975", crit: "#ee968a" },
+  },
+  {
+    id: "night-room", name: "Night Room",
+    colors: { bg: "#151f21", bg2: "#1e2b2e", text: "#ecf0e8", accent: "#d1bb87", warn: "#e2b975", crit: "#ee968a" },
+  },
+  {
     id: "2ez", name: "2ez",
     colors: { bg: "#F5F5F3", bg2: "#FFFFFF", text: "#202124", accent: "#7952D8", warn: "#F2BD51", crit: "#EE746B" },
   },
@@ -1842,7 +1906,9 @@ const THEMES = [
 
 const DEFAULT_THEME = THEMES[0].colors;
 const APPEARANCE_MODES = [
-  { id: "light", label: "Light", colors: DEFAULT_THEME },
+  { id: "daylight-glass", label: "Daylight Glass", colors: DEFAULT_THEME },
+  { id: "night-room", label: "Night Room", colors: THEMES.find(t => t.id === "night-room").colors },
+  { id: "light", label: "Light", colors: THEMES.find(t => t.id === "2ez").colors },
   { id: "dark", label: "Dark", colors: { bg: "#141517", bg2: "#202225", text: "#ECEDEF", accent: "#B49AF4", warn: "#F2BD51", crit: "#EE746B" } },
   { id: "oled", label: "OLED", colors: { bg: "#000000", bg2: "#000000", text: "#ECEDEF", accent: "#B49AF4", warn: "#F2BD51", crit: "#EE746B" } },
 ];
@@ -1853,6 +1919,8 @@ function isDarkColor(hex) {
 }
 
 function appearanceMode(colors) {
+  if (colors.bg.toLowerCase() === "#141923" && colors.bg2.toLowerCase() === "#202b3b") return "daylight-glass";
+  if (colors.bg.toLowerCase() === "#151f21" && colors.bg2.toLowerCase() === "#1e2b2e") return "night-room";
   if (colors.bg.toLowerCase() === "#000000" && colors.bg2.toLowerCase() === "#000000") return "oled";
   return isDarkColor(colors.bg) ? "dark" : "light";
 }
@@ -1876,22 +1944,33 @@ function hexToRgba(hex, a) {
 
 function buildThemeVars(c) {
   const dark = isDarkColor(c.bg);
+  const night = appearanceMode(c) === "night-room";
   const oled = appearanceMode(c) === "oled";
-  const border = dark ? (oled ? "#303035" : "#393C41") : (c.bg === DEFAULT_THEME.bg ? "#E5E5E1" : hexToRgba(c.text, 0.16));
+  const border = night ? "#354448" : dark ? (oled ? "#303035" : "#393C41") : (c.bg === "#F5F5F3" ? "#E5E5E1" : hexToRgba(c.text, 0.16));
   return `:root {
     color-scheme: ${dark ? "dark" : "light"};
     --color-bg: ${c.bg};
     --color-surface: ${c.bg2};
     --color-ink: ${c.text};
-    --color-muted: ${dark ? "#A8ABB2" : "#747779"};
+    --color-muted: ${night ? "#a0b0ae" : dark ? "#A8ABB2" : "#747779"};
+    --color-live: ${night ? "#bad799" : "#9ACA28"};
+    --color-blue: ${night ? "#8ab8c0" : "#3986E8"};
+    --color-amber: ${c.warn};
+    --color-red: ${c.crit};
+    --night-stage: ${night ? "#253539" : c.bg2};
+    --night-stage-border: ${night ? "#405354" : border};
+    --night-inset: ${night ? "#263539" : c.bg};
+    --night-glyph: ${night ? "#304345" : c.bg};
+    --night-glyph-ink: ${night ? "#d0d7bb" : c.accent};
     --color-border: ${border};
     --color-primary: ${c.accent};
-    --color-rail: ${oled ? "#000000" : dark ? "#191B1E" : "#27292C"};
-    --rail-active: ${oled ? "#19151F" : "#393B40"};
-    --rail-hover: ${oled ? "#111111" : "#34363A"};
-    --rail-border: ${oled ? "#303035" : "#414347"};
+    --color-rail: ${night ? "#111a1c" : oled ? "#000000" : dark ? "#191B1E" : "#27292C"};
+    --rail-active: ${night ? "#29373a" : oled ? "#19151F" : "#393B40"};
+    --rail-hover: ${night ? "#213034" : oled ? "#111111" : "#34363A"};
+    --rail-border: ${night ? "#354448" : oled ? "#303035" : "#414347"};
+    --rail-accent: ${night ? c.accent : dark ? c.accent : "#B798FA"};
     --on-accent: ${isDarkColor(c.accent) ? "#FFFFFF" : "#17121F"};
-    --ok: ${dark ? "#B5D96C" : "#527410"};
+    --ok: ${night ? "#bad799" : dark ? "#B5D96C" : "#527410"};
     --warning-ink: ${dark ? "#F2BD51" : "#996714"};
     --error-ink: ${dark ? "#FF9F96" : "#B34238"};
     --success-bg: ${dark ? (oled ? "#000000" : "#222A1C") : "#F4F8EA"};
@@ -1901,7 +1980,7 @@ function buildThemeVars(c) {
     --bg: ${c.bg};
     --bg2: ${c.bg2};
     --text: ${c.text};
-    --text-dim: ${hexToRgba(c.text, 0.72)};
+    --text-dim: ${night ? "#a0b0ae" : hexToRgba(c.text, 0.72)};
     --card: ${c.bg2};
     --card-hover: ${c.bg2};
     --accent: ${c.accent};
@@ -1924,6 +2003,7 @@ const COLOR_FIELDS = [
 ];
 
 function SettingsPanel({ colors, onChange, onClose, onResetLayout }) {
+  const { ref: dialogRef, close, onCancel, onBackdropClick } = useDialog(onClose);
   const activePreset = THEMES.find(t =>
     Object.keys(t.colors).every(k => t.colors[k] === colors[k])
   );
@@ -1948,11 +2028,21 @@ function SettingsPanel({ colors, onChange, onClose, onResetLayout }) {
   const ip         = sysInfo?.ip;
 
   return (
-    <div className="settings-panel">
+    <dialog ref={dialogRef} className="settings-panel motion-dialog" aria-label="Settings" onCancel={onCancel} onClick={onBackdropClick} onKeyDown={event => {
+      if (event.key !== "Tab") return;
+      const controls = [...event.currentTarget.querySelectorAll('button:not([disabled]),input:not([disabled]),a[href]')].filter(el => el.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }}>
       <div className="settings-panel-header">
         <span className="settings-panel-title">Settings</span>
-        <button className="close-btn" onClick={onClose} aria-label="Close settings">×</button>
+        <button className="close-btn" onClick={close} aria-label="Close settings">×</button>
       </div>
+
+      <div className="settings-section-lbl">Data &amp; assets</div>
+      <p className="settings-refresh-description">Reload cached data and app assets. Your settings and sign-ins are kept.</p>
+      <RefreshButton />
 
       <div className="settings-section-lbl">Appearance</div>
       <AppearanceToggle colors={colors} onChange={onChange} />
@@ -1992,9 +2082,7 @@ function SettingsPanel({ colors, onChange, onClose, onResetLayout }) {
       ))}
 
       <div className="settings-section-lbl">Logo</div>
-      <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
-        Drop your image as <span style={{ fontFamily: "var(--mono)", color: "var(--text)" }}>public/logo.png</span> in the project folder — it will load on every device automatically.
-      </div>
+      <div className="settings-brand-preview"><Logo size={40} /><span>2ez Dashboard</span></div>
 
       <div style={{ marginTop: 16, display: "flex", justifyContent: "flex-end" }}>
         <button className="reset-btn" onClick={() => onChange(DEFAULT_THEME)}>Reset to default</button>
@@ -2036,7 +2124,7 @@ function SettingsPanel({ colors, onChange, onClose, onResetLayout }) {
           )}
         </>
       )}
-    </div>
+    </dialog>
   );
 }
 
@@ -2098,15 +2186,16 @@ function NotificationItem({ notif, onDismiss, onClick }) {
   );
 }
 
-const NotificationDrawer = forwardRef(function NotificationDrawer({ notifications, onDismiss, onClearAll, onNavigate, style }, ref) {
+const NotificationDrawer = forwardRef(function NotificationDrawer({ notifications, onDismiss, onClearAll, onNavigate, style, id, onToggle, onClose }, ref) {
   return (
-    <div ref={ref} className="notif-drawer notif-drawer-anim" style={style}>
+    <div ref={ref} id={id} popover="auto" role="region" aria-label="Notifications" onToggle={onToggle} className="notif-drawer motion-popover" style={style}>
       <div className="notif-drawer-header">
         <span className="notif-drawer-title">Notifications</span>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {notifications.length > 0 && (
             <button className="reset-btn" onClick={onClearAll}>Clear All</button>
           )}
+          <button className="close-btn" onClick={onClose} aria-label="Close notifications">×</button>
         </div>
       </div>
       {notifications.length === 0 ? (
@@ -2128,49 +2217,53 @@ const NotificationDrawer = forwardRef(function NotificationDrawer({ notification
 function NotificationBell({ notifications, onDismiss, onClearAll, onNavigate }) {
   const [open, setOpen] = useState(false);
   const [drawerStyle, setDrawerStyle] = useState({});
+  const id = useId();
   const btnRef = useRef(null);
   const drawerRef = useRef(null);
   const unread = notifications.length;
 
-  useEffect(() => {
-    if (!open || !btnRef.current) return;
+  const positionDrawer = useCallback(() => {
+    if (!btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
-    if (window.innerWidth <= 600) {
+    if (window.innerWidth < 768) {
       const headerBottom = document.querySelector('.header')?.getBoundingClientRect().bottom ?? r.bottom;
       setDrawerStyle({ top: headerBottom + 8, left: 8, right: 8, width: 'auto' });
     } else {
-      setDrawerStyle({ top: r.bottom + 10, right: window.innerWidth - r.right });
+      setDrawerStyle({ top: r.bottom + 10, right: window.innerWidth - r.right, left: 'auto' });
     }
-  }, [open]);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
-    const handler = (e) => {
-      if (
-        btnRef.current && !btnRef.current.contains(e.target) &&
-        drawerRef.current && !drawerRef.current.contains(e.target)
-      ) setOpen(false);
+    window.addEventListener('resize', positionDrawer);
+    window.addEventListener('scroll', positionDrawer, { passive: true });
+    return () => {
+      window.removeEventListener('resize', positionDrawer);
+      window.removeEventListener('scroll', positionDrawer);
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
+  }, [open, positionDrawer]);
+
+  const close = () => drawerRef.current?.hidePopover();
 
   return (
     <div className="bell-wrap">
-      <button className="bell-btn" ref={btnRef} onClick={() => setOpen(o => !o)} aria-label="Notifications">
+      <button className="bell-btn" ref={btnRef} popoverTarget={id} onClick={positionDrawer} aria-label="Notifications" aria-expanded={open}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
         </svg>
         {unread > 0 && <span className="bell-badge">{unread > 9 ? "9+" : unread}</span>}
       </button>
-      {open && createPortal(
+      {createPortal(
         <NotificationDrawer
           ref={drawerRef}
+          id={id}
+          onToggle={event => setOpen(event.newState === 'open')}
+          onClose={close}
           style={drawerStyle}
           notifications={notifications}
           onDismiss={onDismiss}
           onClearAll={onClearAll}
-          onNavigate={(page) => { onNavigate(page); setOpen(false); }}
+          onNavigate={(page) => { close(); onNavigate(page); }}
         />,
         document.body
       )}
@@ -2180,8 +2273,9 @@ function NotificationBell({ notifications, onDismiss, onClearAll, onNavigate }) 
 
 // ─── ALERTS PANEL ────────────────────────────────────────────────
 function AlertsPanel({ alerts, onClose }) {
+  const { ref, close, onCancel, onBackdropClick } = useDialog(onClose);
   const [clearedBefore, setClearedBefore] = useState(
-    () => parseInt(localStorage.getItem("2ez-alerts-cleared") || "0", 10)
+    () => parseInt(readPreference("2ez-alerts-cleared") || "0", 10)
   );
 
   const all     = Array.isArray(alerts) ? alerts : [];
@@ -2202,7 +2296,7 @@ function AlertsPanel({ alerts, onClose }) {
 
   const clearHistory = () => {
     const now = Math.floor(Date.now() / 1000);
-    localStorage.setItem("2ez-alerts-cleared", String(now));
+    savePreference("2ez-alerts-cleared", String(now));
     setClearedBefore(now);
   };
 
@@ -2219,12 +2313,12 @@ function AlertsPanel({ alerts, onClose }) {
   );
 
   return (
-    <div className="settings-panel">
+    <dialog ref={ref} className="settings-panel motion-dialog" aria-label="System alerts" onCancel={onCancel} onClick={onBackdropClick}>
       <div className="settings-panel-header">
         <span className="settings-panel-title">
           Alerts {active.length > 0 && <span style={{ color: crits ? "var(--crit)" : "var(--warn)", fontWeight: 400, fontSize: 11 }}>({crits} critical, {warns} warning)</span>}
         </span>
-        <button className="close-btn" onClick={onClose}>×</button>
+        <button className="close-btn" onClick={close} aria-label="Close alerts">×</button>
       </div>
 
       <div className="settings-section-lbl">Current</div>
@@ -2248,7 +2342,7 @@ function AlertsPanel({ alerts, onClose }) {
       ) : (
         history.map((a, i) => <AlertRow key={i} a={a} />)
       )}
-    </div>
+    </dialog>
   );
 }
 
@@ -2256,7 +2350,7 @@ function AlertsPanel({ alerts, onClose }) {
 function useMobileOrder(pageKey, defaultIds) {
   const [order, setOrder] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(`2ez-mobile-order-${pageKey}`) || "null");
+      const saved = JSON.parse(readPreference(`2ez-mobile-order-${pageKey}`) || "null");
       if (Array.isArray(saved) && saved.length > 0) {
         // merge: keep saved order, append any new ids, drop removed ones
         const valid = saved.filter(id => defaultIds.includes(id));
@@ -2267,13 +2361,14 @@ function useMobileOrder(pageKey, defaultIds) {
     return [...defaultIds];
   });
   useEffect(() => {
-    localStorage.setItem(`2ez-mobile-order-${pageKey}`, JSON.stringify(order));
+    savePreference(`2ez-mobile-order-${pageKey}`, JSON.stringify(order));
   }, [order, pageKey]);
   return [order, setOrder];
 }
 
 // ─── LAYOUT EDIT MODAL ───────────────────────────────────────────
 function LayoutEditModal({ items, order, onSave, onCancel }) {
+  const { ref, close, onCancel: cancel, onBackdropClick } = useDialog(onCancel);
   const [local, setLocal] = useState([...order]);
 
   const move = (idx, dir) => setLocal(prev => {
@@ -2285,11 +2380,10 @@ function LayoutEditModal({ items, order, onSave, onCancel }) {
   });
 
   return createPortal(
-    <div className="layout-modal-backdrop" onClick={onCancel}>
-      <div className="layout-modal" onClick={e => e.stopPropagation()}>
+    <dialog ref={ref} className="layout-modal motion-dialog motion-sheet" aria-label="Edit layout" onCancel={cancel} onClick={onBackdropClick}>
         <div className="layout-modal-head">
           <span className="layout-modal-title">Edit Layout</span>
-          <button className="close-btn" onClick={onCancel}>Cancel</button>
+          <button className="close-btn" onClick={close}>Cancel</button>
         </div>
         <div className="layout-modal-list">
           {local.map((id, idx) => {
@@ -2310,11 +2404,10 @@ function LayoutEditModal({ items, order, onSave, onCancel }) {
           })}
         </div>
         <div className="layout-modal-footer">
-          <button className="layout-modal-cancel" onClick={onCancel}>Cancel</button>
+          <button className="layout-modal-cancel" onClick={close}>Cancel</button>
           <button className="layout-modal-save" onClick={() => onSave(local)}>Save</button>
         </div>
-      </div>
-    </div>,
+    </dialog>,
     document.body
   );
 }
@@ -2410,7 +2503,7 @@ function useLongPressTouch(containerRef, callbacks, longPressMs = 400, enabled =
 function useSortable(pageKey, defaultOrder, containerRef) {
   const [order, setOrder] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(`2ez-order-${pageKey}`) || "null");
+      const saved = JSON.parse(readPreference(`2ez-order-${pageKey}`) || "null");
       if (!Array.isArray(saved)) return [...defaultOrder];
       const valid = saved.filter(id => defaultOrder.includes(id));
       const added = defaultOrder.filter(id => !valid.includes(id));
@@ -2419,7 +2512,7 @@ function useSortable(pageKey, defaultOrder, containerRef) {
   });
 
   useEffect(() => {
-    localStorage.setItem(`2ez-order-${pageKey}`, JSON.stringify(order));
+    savePreference(`2ez-order-${pageKey}`, JSON.stringify(order));
   }, [order, pageKey]);
 
   const ref = useRef({ from: null, overEl: null, before: true });
@@ -2547,26 +2640,26 @@ function SortableGrid({ pageKey, items }) {
 function useDraggableGrid(pageKey, ids, defaultSizes, defaultPositions, onAutoReorder) {
   const [positions, setPositions] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(`2ez-positions-${pageKey}`) || "null");
+      const saved = JSON.parse(readPreference(`2ez-positions-${pageKey}`) || "null");
       if (saved && typeof saved === "object" && !Array.isArray(saved))
         return { ...defaultPositions, ...saved };
     } catch { /* Invalid saved layout: fall back to the defaults below. */ }
     return defaultPositions;
   });
   useEffect(() => {
-    localStorage.setItem(`2ez-positions-${pageKey}`, JSON.stringify(positions));
+    savePreference(`2ez-positions-${pageKey}`, JSON.stringify(positions));
   }, [positions, pageKey]);
 
   const [sizes, setSizes] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(`2ez-sizes-${pageKey}`) || "null");
+      const saved = JSON.parse(readPreference(`2ez-sizes-${pageKey}`) || "null");
       if (saved && typeof saved === "object" && !Array.isArray(saved))
         return { ...defaultSizes, ...saved };
     } catch { /* Invalid saved layout: fall back to the defaults below. */ }
     return { ...defaultSizes };
   });
   useEffect(() => {
-    localStorage.setItem(`2ez-sizes-${pageKey}`, JSON.stringify(sizes));
+    savePreference(`2ez-sizes-${pageKey}`, JSON.stringify(sizes));
   }, [sizes, pageKey]);
 
   const gridRef = useRef(null);
@@ -2853,6 +2946,7 @@ const NAV_ITEMS = [
     icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> },
   { id: "main",       label: "System",                shortLabel: "System",    abbr: "SY", col: "#22D3A7",
     icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><polyline points="6 10 9 12 12 8 15 11 18 7"/></svg> },
+  { id: "pc", label: "Gaming PC", shortLabel: "Gaming PC", abbr: "PC", col: "#7952D8", icon: <SvcIcon id="pc-command-centre" color="currentColor" /> },
   { id: "docker",     label: "Docker",                shortLabel: "Docker",    abbr: "DK", col: "#2496ED",
     icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="10" width="4" height="4"/><rect x="8" y="10" width="4" height="4"/><rect x="13" y="10" width="4" height="4"/><rect x="8" y="5" width="4" height="4"/><path d="M2 14h18a4 4 0 0 0 1.5-3c.5 1 .8 2 .5 3"/><path d="M5 18a2 2 0 0 0 2 2h6a5 5 0 0 0 5-4"/></svg> },
   { id: "qbittorrent", label: "qBittorrent", shortLabel: "Torrents", abbr: "QB", col: "#3986E8",
@@ -2885,11 +2979,10 @@ function NavSidebar({ isOpen, activePage, onNavigate, onClose, themeColors, onTh
       {isOpen && <div className="nav-backdrop" onClick={() => { onClose(); setSettingsOpen(false); }} />}
       <div className={`nav-sidebar${isOpen ? " open" : ""}`} style={{ display: "flex", flexDirection: "column" }}>
         <div className="nav-header">
-          <Logo size={32} onClick={() => { onNavigate("home"); onClose(); }} />
-          <div>
-            <div className="nav-header-title">2ez<span className="brand-period">.</span></div>
-            <div style={{ fontSize: 10, color: "var(--text-dim)" }}>Your homelab, in view.</div>
-          </div>
+          <button className="night-wordmark brand-home" aria-label="2ez home" onClick={() => { onNavigate("home"); onClose(); }}>
+            <img src="/logo-daylight-glass-v1.png" width="56" height="56" alt="" />
+            <div><strong>2ez</strong><span>Dashboard</span></div>
+          </button>
         </div>
 
         <div className="nav-section-lbl">Workspace</div>
@@ -2907,7 +3000,6 @@ function NavSidebar({ isOpen, activePage, onNavigate, onClose, themeColors, onTh
         ))}
 
         <div className="nav-footer">
-          <AppearanceToggle colors={themeColors} onChange={onThemeChange} />
           <button className="alerts-nav-btn" onClick={() => { setAlertsOpen(o => !o); setSettingsOpen(false); }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -2959,20 +3051,28 @@ const SettingsCogIcon = () => (
 
 function BottomTabBar({ activePage, onNavigate, settingsOpen, onSettingsToggle }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
   const primary = ["home", "main", "media-srv", "qbittorrent"];
   const tabs = primary.map(id => NAV_ITEMS.find(item => item.id === id));
-  const navigate = page => { setMoreOpen(false); onNavigate(page); };
+  const closeMore = () => moreRef.current?.hidePopover();
+  const navigate = page => { closeMore(); onNavigate(page); };
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const close = () => { if (desktop.matches) moreRef.current?.hidePopover(); };
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
+  }, []);
   return <>
-    {moreOpen && <div className="mobile-more" id="mobile-more" onKeyDown={event => { if (event.key === "Escape") { setMoreOpen(false); document.getElementById("mobile-more-toggle")?.focus(); } }}>
-      <div className="mobile-more-heading">Workspace <button onClick={() => setMoreOpen(false)} aria-label="Close more navigation">×</button></div>
+    <div className="mobile-more motion-popover" id="mobile-more" ref={moreRef} popover="auto" role="navigation" aria-label="More workspace pages" onToggle={event => setMoreOpen(event.newState === 'open')}>
+      <div className="mobile-more-heading">Workspace <button onClick={closeMore} aria-label="Close more navigation">×</button></div>
       {NAV_ITEMS.filter(item => !primary.includes(item.id)).map(item => <button key={item.id} onClick={() => navigate(item.id)} aria-current={activePage === item.id ? "page" : undefined}>{item.icon}{item.label}</button>)}
-      <button onClick={() => { setMoreOpen(false); onSettingsToggle(); }}><SettingsCogIcon />Settings</button>
-    </div>}
+      <button onClick={() => { closeMore(); onSettingsToggle(); }}><SettingsCogIcon />Settings</button>
+    </div>
     <nav className="bottom-tab-bar" aria-label="Primary navigation">
       {tabs.map(item => <button key={item.id} className={`tab-item${activePage === item.id ? " active" : ""}`} onClick={() => navigate(item.id)} aria-label={item.label} aria-current={activePage === item.id ? "page" : undefined}>
         {item.icon}<span className="tab-item-label">{item.shortLabel}</span>
       </button>)}
-      <button id="mobile-more-toggle" className={`tab-item${moreOpen || settingsOpen || !primary.includes(activePage) ? " active" : ""}`} onClick={() => setMoreOpen(open => !open)} aria-expanded={moreOpen} aria-controls="mobile-more">
+      <button id="mobile-more-toggle" className={`tab-item${moreOpen || settingsOpen || !primary.includes(activePage) ? " active" : ""}`} popoverTarget="mobile-more" aria-expanded={moreOpen} aria-controls="mobile-more">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span className="tab-item-label">More</span>
       </button>
     </nav>
@@ -3063,7 +3163,6 @@ function SystemMetricCard({ id, renderSize = "medium", controls,
           <>
             <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 6 }}>
               <div className="big-num" style={{ color: statusColor(data.cpu.total) }}><AnimNum value={data.cpu.total} /></div>
-              <span className="label-sm">%</span>
             </div>
             <Spark data={history.cpu} color={statusColor(data.cpu.total)} height={28} width={180} />
           </>
@@ -3380,7 +3479,7 @@ function SystemMetricCard({ id, renderSize = "medium", controls,
                     {controls}
                   </div>
                   {containerView && renderSize !== "large" && (
-                    <button className="close-btn" onClick={() => setContainerView(false)}>
+                    <button className="close-btn" aria-label="Collapse container details" onClick={() => setContainerView(false)}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                         <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                       </svg>
@@ -3454,12 +3553,10 @@ function SystemMetricCard({ id, renderSize = "medium", controls,
               </div>
             )}
           </Card>
-          {processView && createPortal(
-            <div className="proc-backdrop" onClick={() => setProcessView(false)}>
-              <div className="proc-modal" onClick={e => e.stopPropagation()}>
+          {processView && <DashboardDialog className="proc-modal" label="Processes" onClose={() => setProcessView(false)}>{close => <>
                 <div className="proc-modal-header">
                   <div className="card-title" style={{ margin: 0 }}>Processes ({data.processes.length})</div>
-                  <button className="close-btn" onClick={() => setProcessView(false)}>× Close</button>
+                  <button className="close-btn" onClick={close}>× Close</button>
                 </div>
                 <div className="proc-table-wrap">
                   <table className="proc-table">
@@ -3472,7 +3569,7 @@ function SystemMetricCard({ id, renderSize = "medium", controls,
                         <th className="r">RAM%</th>
                         <th className="r">Threads</th>
                         <th>Status</th>
-                        <th>Command</th>
+                        <th>Executable</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3491,10 +3588,7 @@ function SystemMetricCard({ id, renderSize = "medium", controls,
                     </tbody>
                   </table>
                 </div>
-              </div>
-            </div>,
-            document.body
-          )}
+          </>}</DashboardDialog>}
         </>
       );
       break;
@@ -3533,7 +3627,7 @@ function MainPage({ onMenuToggle, onNavigate, bellProps }) {
 
   const [cardPositions, setCardPositions] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("2ez-positions-main") || "null");
+      const saved = JSON.parse(readPreference("2ez-positions-main") || "null");
       if (saved && typeof saved === "object" && !Array.isArray(saved)) {
         return { ...DEFAULT_POSITIONS, ...saved };
       }
@@ -3542,7 +3636,7 @@ function MainPage({ onMenuToggle, onNavigate, bellProps }) {
   });
 
   useEffect(() => {
-    localStorage.setItem("2ez-positions-main", JSON.stringify(cardPositions));
+    savePreference("2ez-positions-main", JSON.stringify(cardPositions));
   }, [cardPositions]);
 
   const gridRef = useRef(null);
@@ -3553,7 +3647,7 @@ function MainPage({ onMenuToggle, onNavigate, bellProps }) {
   const DEFAULT_CARD_SIZES = { cpu: "medium", mem: "medium", memswap: "medium", temps: "medium", storage: "medium", network: "medium", containers: "medium", processes: "compact" };
   const [cardSizes, setCardSizes] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("2ez-card-sizes") || "null");
+      const saved = JSON.parse(readPreference("2ez-card-sizes") || "null");
       if (saved && typeof saved === "object" && !Array.isArray(saved))
         return { ...DEFAULT_CARD_SIZES, ...saved };
     } catch { /* Invalid saved layout: fall back to the defaults below. */ }
@@ -3689,7 +3783,7 @@ function MainPage({ onMenuToggle, onNavigate, bellProps }) {
   }, 400, mainTouchEnabled);
 
   useEffect(() => {
-    localStorage.setItem("2ez-card-sizes", JSON.stringify(cardSizes));
+    savePreference("2ez-card-sizes", JSON.stringify(cardSizes));
   }, [cardSizes]);
 
   return (
@@ -3871,12 +3965,12 @@ function ServiceDirectory({ groups, query }) {
 
 function ServiceWorkspace({ pageKey, title, description, activity, children, onEditLayout }) {
   const [layout, setLayout] = useState(() => {
-    try { return localStorage.getItem(`2ez-view-${pageKey}`) === "cards" ? "cards" : "directory"; } catch { return "directory"; }
+    return readPreference(`2ez-view-${pageKey}`) === "cards" ? "cards" : "directory";
   });
   const [query, setQuery] = useState("");
   const chooseLayout = value => {
     setLayout(value);
-    try { localStorage.setItem(`2ez-view-${pageKey}`, value); } catch { /* The view still works without storage. */ }
+    savePreference(`2ez-view-${pageKey}`, value);
   };
   return <>
     <PageIntro title={title} description={description} eyebrow="2EZ / SERVICES">
@@ -3908,7 +4002,7 @@ function PageHeader({ title, onMenuToggle, onNavigate, bellProps, onEditLayout }
         <button className="hamburger-btn" onClick={onMenuToggle} aria-label="Open menu">
           <HamburgerIcon />
         </button>
-        <span className="overview-breadcrumb">Workspace <span>/</span> {title}</span>
+        <div className="header-titles"><span className="overview-breadcrumb"><span className="breadcrumb-parent">Workspace <span>/</span></span><span className="breadcrumb-current">{title}</span></span><p className="header-page-label daylight-only">{title}</p></div>
       </div>
       <div className="header-right">
         <SearchBar navigate={onNavigate} />
@@ -4069,25 +4163,19 @@ function TerminalWidget() {
 }
 
 function TerminalModal({ onClose }) {
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const { ref, close, onCancel, onBackdropClick } = useDialog(onClose);
   return createPortal(
-    <div className="term-modal-backdrop" onClick={onClose}>
-      <div className="term-modal" onClick={e => e.stopPropagation()}>
+    <dialog ref={ref} className="term-modal motion-dialog" aria-label="Terminal" onCancel={onCancel} onClick={onBackdropClick}>
         <div className="term-modal-head">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span style={{ color: "var(--accent)", display: "flex" }}><TerminalGlyph /></span>
             <span className="term-modal-title">Terminal</span>
             <TerminalBadge />
           </div>
-          <button className="close-btn" onClick={onClose}>× Close</button>
+          <button className="close-btn" onClick={close}>× Close</button>
         </div>
         <div className="term-modal-body"><Suspense fallback={<div role="status" style={{ padding: 24 }}>Loading…</div>}><TerminalView /></Suspense></div>
-      </div>
-    </div>,
+    </dialog>,
     document.body
   );
 }
@@ -4123,10 +4211,10 @@ function linePath(pts) {
 }
 
 const NET_SERIES = [
-  { key: "lanRx", label: "LAN ↓",       color: "var(--color-blue)", dash: false },
-  { key: "lanTx", label: "LAN ↑",       color: "var(--text-dim)",   dash: false },
-  { key: "tsRx",  label: "Tailscale ↓", color: "var(--color-blue)", dash: true  },
-  { key: "tsTx",  label: "Tailscale ↑", color: "var(--text-dim)",   dash: true  },
+  { key: "lanRx", label: "LAN ↓",       color: "var(--accent)",     dash: false },
+  { key: "lanTx", label: "LAN ↑",       color: "var(--color-blue)", dash: false },
+  { key: "tsRx",  label: "Tailscale ↓", color: "var(--accent)",     dash: true  },
+  { key: "tsTx",  label: "Tailscale ↑", color: "var(--color-blue)", dash: true  },
 ];
 
 function NetworkGraph({ series, times, stepMs }) {
@@ -4172,7 +4260,7 @@ function NetworkGraph({ series, times, stepMs }) {
   return (
     <div className="home-net-chart-wrap" ref={wrapRef}
       onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-      <svg viewBox={`0 0 ${NET_W} ${NET_H}`} className="home-net-chart" preserveAspectRatio="none">
+      <svg viewBox={`0 0 ${NET_W} ${NET_H}`} className="home-net-chart" preserveAspectRatio="none" role="img" aria-label="Network receive and send throughput for LAN and Tailscale">
         <defs>
           <clipPath id="net-clip"><rect x={NET_PAD.l} y={0} width={pw} height={NET_H} /></clipPath>
         </defs>
@@ -4251,7 +4339,7 @@ const NET_RANGES = [
   { id: "24h",  label: "24 Hours" },
 ];
 
-function HomeNetworkWidget() {
+function HomeNetworkWidget({ overview = false, title }) {
   const { glHistory, metricStatus, glances: { network } } = useData();
   const [historyError, setHistoryError] = useState(null);
   const [range, setRange] = useState("live");
@@ -4291,27 +4379,32 @@ function HomeNetworkWidget() {
   const spanLabel = range === "live" ? "Live · real-time (60 samples)" : range === "1h" ? "Last hour" : "Last 24 hours";
 
   return (
-    <div className="card home-net-card">
+    <section className={`card home-net-card${overview ? " night-network" : ""}`} aria-label="Network activity">
       <div className="home-net-head">
         <div>
-          <div className="card-title" style={{ margin: 0 }}>Network Throughput</div>
+          {overview && <p className="eyebrow">ON THE WIRE</p>}
+          <h2 className="card-title" style={{ margin: 0 }}>{title || (overview ? "Network activity" : "Network throughput")}</h2>
           <div className="label-xs" style={{ marginTop: 3, opacity: 0.6 }}>{spanLabel}</div>
         </div>
         <div className="home-range-selector">
           {NET_RANGES.map(r => (
-            <button key={r.id} className={`home-range-btn${range === r.id ? " active" : ""}`} aria-pressed={range === r.id} onClick={() => { if (r.id === range) return; setRange(r.id); setHist(null); setHistoryError(null); }}>
-              {r.id === "live" && <span className="home-range-dot" />}{r.label}
+            <button key={r.id} className={`home-range-btn${range === r.id ? " active" : ""}`} aria-label={r.label} aria-pressed={range === r.id} onClick={() => { if (r.id === range) return; setRange(r.id); setHist(null); setHistoryError(null); }}>
+              {r.id === "live" && <span className="home-range-dot" />}{overview && r.id !== "live" ? r.id : r.label}
             </button>
           ))}
         </div>
       </div>
+      {overview && <div className="night-network-values">
+        <div><span><b aria-hidden="true">↓</b> LAN receiving</span><strong>{metricStatus.network === "ready" && network?.lan ? fmt.speed(network.lan.rx) : "—"}</strong></div>
+        <div><span><b aria-hidden="true">↑</b> LAN sending</span><strong>{metricStatus.network === "ready" && network?.lan ? fmt.speed(network.lan.tx) : "—"}</strong></div>
+      </div>}
       {(range === "live" && metricStatus.network === "denied") || historyError === "denied" ? <div className="home-net-empty">Network access denied. Check your monitoring permissions.</div>
         : (range === "live" && metricStatus.network === "error") || historyError ? <div className="home-net-empty">Network data unavailable. Check the monitoring connection; retrying automatically.</div>
         : range === "live" && metricStatus.network === "ready" && !network?.lan && !network?.ts ? <div className="home-net-empty">No monitored interfaces found. Check the network settings on your host.</div>
         : range !== "live" && hist?.length === 0 ? <div className="home-net-empty">No history for this period. Choose Live to see incoming traffic.</div>
         : <NetworkGraph key={range} series={series} times={times} stepMs={stepMs} />}
       <NetLegend />
-    </div>
+    </section>
   );
 }
 
@@ -4351,7 +4444,7 @@ const SYS_WIDGET_LABELS = {
   load: "Load Average", alert: "Alerts", processes: "Processes", diskio: "Disk I/O",
 };
 // Services that have dedicated live-data widgets (vs. plain quick links).
-const SVC_LIVE_WIDGETS = ["jellyfin", "qbt", "unmanic", "speedtest", "navidrome", "sonarr", "radarr"];
+const SVC_LIVE_WIDGETS = ["pc-command-centre", "jellyfin", "qbt", "unmanic", "speedtest", "navidrome", "sonarr", "radarr"];
 const LINK_WIDGETS = ["sonarr", "radarr", "prowlarr", "bazarr", "seerr", "nextcloud", "immich", "cockpit", "dockge", "filebrowser", "slskd", "beetsflask", "lrcget", "uptimekuma", "wud", "audiomuse", "lrcgen", "notifiarr", "upsnap", "cronicle", "pc-command-centre"];
 
 const TOOL_WIDGET_LABELS = { terminal: "Terminal" };
@@ -4362,28 +4455,20 @@ const WIDGET_CATALOG = [
   { category: "Tools",          items: Object.keys(TOOL_WIDGET_LABELS).map(k => ({ wid: `tool:${k}`, label: TOOL_WIDGET_LABELS[k] })) },
   { category: "Quick Links",    items: LINK_WIDGETS.map(k => ({ wid: `link:${k}`, label: SVC[k].name })) },
 ];
-const VALID_WIDGETS = new Set(WIDGET_CATALOG.flatMap(c => c.items.map(i => i.wid)));
-
-const widgetLabel = (wid) => {
-  const [type, key] = wid.split(":");
-  if (type === "sys") return SYS_WIDGET_LABELS[key] || key;
-  if (type === "tool") return TOOL_WIDGET_LABELS[key] || key;
-  return SVC[key]?.name || key;
-};
-const widgetColor = (wid) => {
-  const [type, key] = wid.split(":");
-  if (type === "sys" || type === "tool") return "var(--accent)";
-  return SVC[key]?.col || "var(--accent)";
-};
+const HOME_WORKSPACE_CATALOG = [
+  ...HOME_BLOCKS.map(item => ({ ...item, category: "Home", ...(item.id === "home:services" ? { choices: Object.values(SVC).map(service => ({ id: service.id, label: service.name })) } : {}) })),
+  ...WIDGET_CATALOG.flatMap(category => category.items.map(item => ({ id: item.wid, label: item.label, category: category.category }))),
+];
 
 // Resolves a widget id to its actual component — reusing the exact
 // System-page card and service-page live cards, never a duplicate.
-function WidgetNode({ wid }) {
+function WidgetNode({ wid, width = "medium" }) {
   const [type, key] = wid.split(":");
-  if (type === "sys") return <SystemMetricCard id={key} renderSize="medium" />;
+  if (type === "sys") return <SystemMetricCard id={key} renderSize={width === "small" ? "compact" : ["wide", "full"].includes(width) ? "large" : "medium"} />;
   if (type === "tool") return key === "terminal" ? <TerminalWidget /> : null;
   if (type === "svc") {
     switch (key) {
+      case "pc-command-centre": return <PcWidget />;
       case "jellyfin":  return <JellyfinWidget />;
       case "qbt":       return <QBittorrentWidget />;
       case "unmanic":   return <UnmanicWidget />;
@@ -4398,109 +4483,29 @@ function WidgetNode({ wid }) {
   return null;
 }
 
-const HOME_WIDGETS_KEY = "2ez-home-widgets";
-function readHomeWidgets() {
-  try {
-    const p = JSON.parse(localStorage.getItem(HOME_WIDGETS_KEY) || "[]");
-    return Array.isArray(p) ? p.filter(w => VALID_WIDGETS.has(w)) : [];
-  } catch { return []; }
-}
-
-// ─── ADD WIDGET DRAWER ───────────────────────────────────────────
-function AddWidgetDrawer({ active, onToggle, onClose }) {
-  return createPortal(
-    <div className="widget-drawer-backdrop" onClick={onClose}>
-      <div className="widget-drawer" onClick={e => e.stopPropagation()}>
-        <div className="widget-drawer-head">
-          <span className="widget-drawer-title">Add Widget</span>
-          <button className="close-btn" onClick={onClose}>× Done</button>
-        </div>
-        <div className="widget-drawer-body">
-          {WIDGET_CATALOG.map(cat => (
-            <div key={cat.category} className="widget-cat">
-              <div className="widget-cat-title">{cat.category}</div>
-              <div className="widget-cat-grid">
-                {cat.items.map(({ wid, label }) => {
-                  const added = active.includes(wid);
-                  const col = widgetColor(wid);
-                  return (
-                    <button key={wid} className={`widget-chip${added ? " added" : ""}`}
-                      onClick={() => onToggle(wid)} aria-pressed={added}
-                      style={added ? { borderColor: col + "66", background: col + "1a" } : undefined}>
-                      <span className="widget-chip-dot" style={{ background: col }} />
-                      <span className="widget-chip-label">{label}</span>
-                      <span className="widget-chip-action" style={added ? { color: col } : undefined}>{added ? "✓" : "+"}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>,
-    document.body
-  );
-}
-
-// ─── HOME WIDGET GRID (drag reorder + remove) ────────────────────
-function HomeWidgetGrid({ widgets, onRemove, onReorder }) {
-  const [draggingId, setDraggingId] = useState(null);
-  const [dragOver, setDragOver] = useState(null); // { id, before }
-
-  const drop = (toId) => {
-    const fromId = draggingId;
-    const before = dragOver?.before ?? true;
-    setDraggingId(null);
-    setDragOver(null);
-    if (!fromId || fromId === toId) return;
-    const next = widgets.filter(w => w !== fromId);
-    const ti = next.indexOf(toId);
-    if (ti === -1) return;
-    next.splice(before ? ti : ti + 1, 0, fromId);
-    onReorder(next);
-  };
-
-  return (
-    <div className="home-widget-grid">
-      {widgets.map(wid => (
-        <div key={wid}
-          className={`home-widget${draggingId === wid ? " dragging" : ""}${dragOver?.id === wid ? (dragOver.before ? " drop-before" : " drop-after") : ""}`}
-          onDragOver={(e) => {
-            if (!draggingId) return;
-            e.preventDefault();
-            const r = e.currentTarget.getBoundingClientRect();
-            setDragOver({ id: wid, before: e.clientX < r.left + r.width / 2 });
-          }}
-          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(d => (d?.id === wid ? null : d)); }}
-          onDrop={(e) => { e.preventDefault(); drop(wid); }}
-        >
-          <div className="home-widget-handle" draggable
-            onDragStart={(e) => { setDraggingId(wid); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", wid); }}
-            onDragEnd={() => { setDraggingId(null); setDragOver(null); }}
-            title="Drag to reorder" aria-label="Drag to reorder">
-            <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
-              <circle cx="2.5" cy="2" r="1.5"/><circle cx="7.5" cy="2" r="1.5"/>
-              <circle cx="2.5" cy="8" r="1.5"/><circle cx="7.5" cy="8" r="1.5"/>
-              <circle cx="2.5" cy="14" r="1.5"/><circle cx="7.5" cy="14" r="1.5"/>
-            </svg>
-          </div>
-          <button className="home-widget-remove" onClick={() => onRemove(wid)} aria-label={`Remove ${widgetLabel(wid)} widget`}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-          <WidgetNode wid={wid} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // Home summarizes actual readings; unavailable readings never become healthy zeroes.
-function HomeOverview({ onNavigate }) {
-  const { glances, metricStatus } = useData();
-  const { cpu, mem, fs, docker, network } = glances;
+function OverviewDownloads({ onNavigate, title = "Moving through the queue" }) {
+  const { qbt, serviceStatus } = useData();
+  const status = serviceStatus.qbt;
+  const ready = status === "ready";
+  const torrents = ready && Array.isArray(qbt.torrents) ? qbt.torrents : [];
+  const downloads = torrents.filter(t => Number.isFinite(t.progress) && t.progress < 1);
+  const current = downloads.find(t => t.dlspeed > 0) || downloads[0];
+  const progress = current ? Math.max(0, Math.min(100, current.progress * 100)) : 0;
+  const message = !status ? "Connecting to qBittorrent…" : status === "denied" ? "Access needed. Open qBittorrent to check permissions." : status === "error" ? "Downloads unavailable. Retrying automatically." : torrents.length ? "No downloads in progress. Your active transfers are seeding." : "No active transfers. Your queue is clear.";
+  return <section className="overview-panel night-downloads" aria-label="Downloads overview">
+    <div className="overview-panel-head"><div><p className="eyebrow">QBITTORRENT</p><h2>{title}</h2></div><button className="overview-text-button" onClick={() => onNavigate("qbittorrent")} aria-label="View downloads">View <span aria-hidden="true">→</span></button></div>
+    {current ? <div className="night-transfer">
+      <div className="night-transfer-name"><strong title={current.name}>{current.name}</strong><span>{Math.round(progress)}%</span></div>
+      <div className="night-transfer-meter" role="progressbar" aria-label={`${current.name} download progress`} aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>
+      <div className="night-transfer-meta"><span>↓ {fmt.speed(qbt.transfer.dl_info_speed)}</span><span>{downloads.length} in progress{Number.isFinite(current.eta) && current.eta > 0 && current.eta < 8640000 ? ` · ${Math.ceil(current.eta / 60)}m remaining` : ""}</span></div>
+    </div> : <p className={`night-transfer-message${status === "denied" || status === "error" ? " is-error" : ""}`}>{message}</p>}
+    <div className="night-transfer-footer"><span>{ready ? `${torrents.length} active transfers` : "Transfer status pending"}</span><button className="overview-text-button" onClick={() => onNavigate("unmanic")}>Open Unmanic <span aria-hidden="true">→</span></button></div>
+  </section>;
+}
+
+function useHomeOverviewReadings() {
+  const { glances: { cpu, mem, fs, docker }, metricStatus } = useData();
   const endpoints = ["cpu", "mem", "fs", "containers"];
   const denied = endpoints.some(key => metricStatus[key] === "denied");
   const failed = endpoints.some(key => metricStatus[key] === "error");
@@ -4509,56 +4514,65 @@ function HomeOverview({ onNavigate }) {
   const stopped = (docker?.length ?? 0) - running;
   const fullest = fs?.reduce((result, disk) => !result || disk.percent > result.percent ? disk : result, null);
   const pressure = (cpu?.total ?? 0) >= 90 || (mem?.percent ?? 0) >= 90 || (fullest?.percent ?? 0) >= 90;
-  const state = denied ? "Access needed" : failed ? "Monitoring unavailable" : loading ? "Connecting to your homelab" : stopped || pressure ? "Your homelab needs attention" : "System readings are up to date";
+  const summary = denied ? "Access needed" : failed ? "Monitoring unavailable" : loading ? "Connecting to your homelab" : stopped || pressure ? "Your homelab needs attention" : "System readings are up to date";
   const note = denied ? "Check your monitoring permissions to restore readings." : failed ? "Check the monitoring service. Retrying automatically." : loading ? "Waiting for the first system readings." : stopped ? `${stopped} container${stopped === 1 ? " is" : "s are"} stopped. Open Docker to inspect.` : pressure ? "A system resource is above 90%. Inspect system for details." : "CPU, memory, storage and containers · refreshed every 2 seconds";
   const metrics = [
     { name: "Processor", key: "cpu", value: cpu ? fmt.pct(cpu.total) : "—", note: cpu?.model || "CPU utilization", percent: cpu?.total },
-    { name: "Memory", key: "mem", value: mem ? fmt.pct(mem.percent) : "—", note: mem ? `${fmt.bytes(mem.used)} of ${fmt.bytes(mem.total)}` : "Memory utilization", percent: mem?.percent },
-    { name: "Storage", key: "fs", value: fullest ? fmt.pct(fullest.percent) : "—", note: fullest ? `${fullest.mnt_point} · ${fmt.bytes(fullest.used)} used` : "No mounted disks reported", percent: fullest?.percent },
+    { name: "Memory", key: "mem", value: mem ? fmt.bytes(mem.used) : "—", note: mem ? `${fmt.pct(mem.percent)} of ${fmt.bytes(mem.total)}` : "Memory utilization", percent: mem?.percent },
+    { name: "Storage", key: "fs", value: fullest ? fmt.pct(fullest.percent) : "—", note: fullest ? `${fmt.bytes(fullest.used)} of ${fmt.bytes(fullest.size)}` : "No mounted disks reported", percent: fullest?.percent },
     { name: "Containers", key: "containers", value: docker ? `${running} / ${docker.length}` : "—", note: stopped ? `${stopped} stopped · inspect in Docker` : "Running / total", percent: docker?.length ? running / docker.length * 100 : 0 },
   ];
-  return <>
+  return { metricStatus, denied, failed, loading, stopped, pressure, summary, note, running, metrics };
+}
+
+function HomeStatus({ title }) {
+  const { metricStatus, denied, failed, loading, stopped, pressure, summary, note, running } = useHomeOverviewReadings();
+  return (
     <div className={`overview-state ${denied || failed ? "is-error" : loading ? "is-loading" : stopped || pressure ? "is-warning" : "is-ready"}`} role="status">
-      <span className="state-dot" /><div><strong>{state}</strong><p>{note}</p></div>
-      <span className="state-host">2ez / host</span>
+      <span className="state-dot" /><div>{title !== "System status" && <h2>{title}</h2>}<strong>{summary}</strong><p>{note}</p></div>
+      <span className="state-host">{metricStatus.containers === "ready" ? `${running} containers running` : "2ez / host"}</span>
     </div>
-    <section className="overview-metrics" aria-label="System snapshot">
-      {metrics.map(metric => {
-        const status = metricStatus[metric.key];
-        const ready = status === "ready";
-        return <button className="overview-metric" key={metric.key} onClick={() => onNavigate(metric.key === "containers" ? "docker" : "main")}>
-          <span className="metric-label">{metric.name}<span aria-hidden="true">↗</span></span>
-          <strong className={!status ? "metric-loading" : ""}>{ready ? metric.value : "—"}</strong>
-          <span className="metric-track"><span style={{ width: ready ? `${Math.max(0, Math.min(100, metric.percent ?? 0))}%` : "0%", background: metric.key === "containers" ? "var(--color-live)" : (metric.percent ?? 0) >= 90 ? "var(--color-amber)" : "var(--color-primary)" }} /></span>
-          <span className="metric-note">{!status ? "Waiting for reading…" : status === "denied" ? "Permission required" : status === "error" ? "Unavailable · retrying" : metric.note}</span>
-        </button>;
-      })}
-    </section>
-    <div className="overview-workbench">
-      <section className="overview-services overview-panel">
-        <div className="overview-panel-head"><div><p className="eyebrow">YOUR SERVICES</p><h2>The daily rotation</h2></div><button className="overview-text-button" onClick={() => onNavigate("mgmt")}>Manage <span aria-hidden="true">↗</span></button></div>
-        {["jellyfin", "navidrome", "sonarr", "radarr", "nextcloud", "qbt"].map(id => {
-          const service = SVC[id];
-          const container = docker?.find(item => item.name.toLowerCase() === (id === "qbt" ? "qbittorrent" : id));
-          const status = metricStatus.containers === "ready" && container ? container.status : null;
-          return <a key={id} className="overview-service" href={service.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, id)}>
-            <span className="overview-service-icon"><SvcIcon id={id} size={20} color="currentColor" /></span>
-            <span className="overview-service-copy"><strong>{service.name}</strong><span>{service.desc}</span></span>
-            <span className={`service-state ${status === "running" ? "running" : status ? "stopped" : ""}`}>{status || "Open"}</span><span className="service-arrow" aria-hidden="true">↗</span>
-          </a>;
-        })}
-        <div className="service-footnote">Container state shown where available.</div>
+  );
+}
+
+function HomeReading({ metricKey, title, onNavigate }) {
+  const { metricStatus, metrics } = useHomeOverviewReadings();
+  const metric = metrics.find(item => item.key === metricKey);
+  const status = metricStatus[metricKey], ready = status === "ready";
+  return <button className="overview-metric" onClick={() => onNavigate(metricKey === "containers" ? "docker" : "main")}>
+    <span className="metric-label">{title}<span aria-hidden="true">→</span></span>
+    <strong className={!status ? "metric-loading" : ""}>{ready ? metric.value : "—"}</strong>
+    <span className="metric-track"><span style={{ width: ready ? `${Math.max(0, Math.min(100, metric.percent ?? 0))}%` : "0%", background: metricKey === "containers" ? "var(--color-live)" : (metric.percent ?? 0) >= 90 ? "var(--color-amber)" : "var(--color-primary)" }} /></span>
+    <span className="metric-note" title={metric.note}>{!status ? "Waiting for reading…" : status === "denied" ? "Permission required" : status === "error" ? "Unavailable · retrying" : metric.note}</span>
+  </button>;
+}
+
+function HomeServices({ title, serviceIds, onNavigate }) {
+  const { glances: { docker }, metricStatus } = useData();
+  const [serviceQuery, setServiceQuery] = useState("");
+  const favourites = serviceIds.filter(id => SVC[id]);
+  const matches = favourites.filter(id => `${SVC[id].name} ${SVC[id].desc}`.toLowerCase().includes(serviceQuery.trim().toLowerCase()));
+  return (
+      <section className="overview-services" aria-label="Favourite services">
+        <div className="overview-panel-head"><div><p className="eyebrow daylight-only">YOUR SERVICES</p><h2>{title}</h2></div><button className="overview-text-button" onClick={() => onNavigate("mgmt")}>Manage <span aria-hidden="true">→</span></button></div>
+        <label className="night-service-filter"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Find a service" placeholder="Find a service…" value={serviceQuery} onChange={event => setServiceQuery(event.target.value)} /></label>
+        <div className="night-service-grid">
+          {matches.map(id => {
+            const service = SVC[id];
+            const container = docker?.find(item => item.name.toLowerCase() === (id === "qbt" ? "qbittorrent" : id));
+            const status = metricStatus.containers === "ready" && container ? container.status : null;
+            return <a key={id} className="overview-service" href={service.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, id)}>
+              <span className="overview-service-icon"><SvcIcon id={id} size={20} color="currentColor" /></span>
+              <span className="overview-service-copy"><strong>{service.name}</strong><span>{service.desc}</span></span>
+              <span className="service-memory daylight-only">{metricStatus.containers === "ready" && container && Number.isFinite(container.mem) ? fmt.bytes(container.mem) : "—"}</span>
+              <span className={`service-state ${status === "running" ? "running" : status ? "stopped" : ""}`}>{status || (metricStatus.containers === "error" || metricStatus.containers === "denied" ? "Status unavailable" : "Open service")}</span><span className="service-arrow" aria-hidden="true">↗</span>
+            </a>;
+          })}
+        </div>
+        {!matches.length && <div className="night-service-empty"><p>{favourites.length ? `No services match “${serviceQuery}”.` : "No favourite services selected. Choose them in this block’s settings."}</p>{serviceQuery && <button className="overview-text-button" onClick={() => setServiceQuery("")}>Clear search</button>}</div>}
+        <div className="service-footnote"><span>{serviceQuery ? `${matches.length} matching services` : `${favourites.length} favourites`}</span><span>Container state where available</span></div>
       </section>
-      <div className="overview-activity">
-        <section className="overview-panel overview-transfer">
-          <div className="overview-panel-head"><div><p className="eyebrow">ON THE WIRE</p><h2>Traffic through your lab</h2></div><span className="transfer-icon" aria-hidden="true">↓↑</span></div>
-          <div className="overview-transfer-values"><div><span>LAN receiving</span><strong>{metricStatus.network === "ready" && network?.lan ? fmt.speed(network.lan.rx) : "—"}</strong></div><div><span>LAN sending</span><strong>{metricStatus.network === "ready" && network?.lan ? fmt.speed(network.lan.tx) : "—"}</strong></div></div>
-          <div className="overview-media-links"><button className="overview-text-button" onClick={() => onNavigate("qbittorrent")}>Open qBittorrent <span aria-hidden="true">↗</span></button><button className="overview-text-button" onClick={() => onNavigate("unmanic")}>Open Unmanic <span aria-hidden="true">↗</span></button></div>
-        </section>
-        <HomeNetworkWidget />
-      </div>
-    </div>
-  </>;
+  );
 }
 
 // ─── HOME PAGE ───────────────────────────────────────────────────
@@ -4585,26 +4599,14 @@ function HomePage({ onMenuToggle, onNavigate, bellProps }) {
   const recent   = [...entries].sort((a, b) => b[1].last - a[1].last).slice(0, 5);
   const frequent = [...entries].sort((a, b) => b[1].count - a[1].count).slice(0, 5);
 
-  // ── Customizable widgets ──────────────────────────────────────
-  const [widgets, setWidgets] = useState(readHomeWidgets);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [editOrderOpen, setEditOrderOpen] = useState(false);
-  useEffect(() => {
-    localStorage.setItem(HOME_WIDGETS_KEY, JSON.stringify(widgets));
-  }, [widgets]);
-  const toggleWidget = useCallback((wid) => {
-    setWidgets(prev => prev.includes(wid) ? prev.filter(w => w !== wid) : [...prev, wid]);
-  }, [setWidgets]);
-  const removeWidget = useCallback((wid) => setWidgets(prev => prev.filter(w => w !== wid)), [setWidgets]);
-
   return (
-    <div className="shell">
+    <div className="shell night-home">
       <header className="header">
         <div className="header-left">
           <button className="hamburger-btn" onClick={onMenuToggle} aria-label="Open menu">
             <HamburgerIcon />
           </button>
-          <span className="overview-breadcrumb">Workspace <span>/</span> Overview</span>
+          <div className="header-titles"><span className="overview-breadcrumb"><span className="breadcrumb-parent">Workspace <span>/</span></span><span className="breadcrumb-current">Overview</span></span><p className="header-page-label daylight-only">Overview</p></div>
         </div>
         <div className="header-right">
           <SearchBar navigate={onNavigate} />
@@ -4625,68 +4627,23 @@ function HomePage({ onMenuToggle, onNavigate, bellProps }) {
       </header>
 
       <div className="page-content">
-        <div className="overview-heading">
-          <div><p className="eyebrow">2EZ / HOMELAB</p><h1>At home, in control.</h1><p className="overview-date">{time.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</p></div>
-          <button className="overview-primary" onClick={() => onNavigate("main")}>Inspect system <span aria-hidden="true">↗</span></button>
-        </div>
-        <HomeOverview onNavigate={onNavigate} />
-
-        <div className="home-columns" hidden={!recent.length && !frequent.length}>
-          <section>
-            <p className="page-section">Recently Used</p>
-            {recent.length > 0 ? (
-              <div className="home-mini-grid">
-                {recent.map(([id, d]) => <ServiceMiniCard key={id} id={id} subtitle={timeAgo(d.last)} />)}
-              </div>
-            ) : <HomeEmpty text="Start exploring your services" />}
-          </section>
-
-          <section>
-            <p className="page-section">Most Frequently Used</p>
-            {frequent.length > 0 ? (
-              <div className="home-mini-grid">
-                {frequent.map(([id, d]) => <ServiceMiniCard key={id} id={id} subtitle={`${d.count} visit${d.count > 1 ? "s" : ""} · ${timeAgo(d.last)}`} badge={d.count} />)}
-              </div>
-            ) : <HomeEmpty text="Your favourites will show up here" />}
-          </section>
-        </div>
-
-        <section className="home-widgets-section">
-          <div className="home-widgets-head">
-            <p className="page-section" style={{ margin: 0 }}>Your workspace</p>
-            <div className="home-widgets-actions">
-              {widgets.length > 1 && (
-                <button className="home-edit-order-btn" onClick={() => setEditOrderOpen(true)}>Edit order</button>
-              )}
-              <button className="home-add-widget-btn" onClick={() => setDrawerOpen(true)}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Add widget
-              </button>
-            </div>
-          </div>
-          {widgets.length > 0 ? (
-            <HomeWidgetGrid widgets={widgets} onRemove={removeWidget} onReorder={setWidgets} />
-          ) : (
-            <button className="home-widgets-empty" onClick={() => setDrawerOpen(true)}>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>
-                <line x1="17.5" y1="14.5" x2="17.5" y2="20.5"/><line x1="14.5" y1="17.5" x2="20.5" y2="17.5"/>
-              </svg>
-              <span>Build your dashboard — tap to add widgets</span>
-            </button>
-          )}
-        </section>
+        <Suspense fallback={<div role="status" className="home-layout-help">Loading your home layout…</div>}>
+        <HomeWorkspace catalog={HOME_WORKSPACE_CATALOG} onInspectSystem={() => onNavigate("main")} renderBlock={(block, title) => {
+          const key = block.id.slice(5);
+          if (block.id === "home:status") return <HomeStatus title={title} />;
+          if (block.id === "home:network") return <HomeNetworkWidget overview title={title} />;
+          if (["home:cpu", "home:mem", "home:fs", "home:containers"].includes(block.id)) return <HomeReading metricKey={key} title={title} onNavigate={onNavigate} />;
+          if (block.id === "home:services") return <HomeServices title={title} serviceIds={block.serviceIds} onNavigate={onNavigate} />;
+          if (block.id === "home:downloads") return <OverviewDownloads title={title} onNavigate={onNavigate} />;
+          if (block.id === "home:pc") return <PcWidget compact title={title} />;
+          if (block.id === "home:recent" || block.id === "home:frequent") {
+            const items = block.id === "home:recent" ? recent : frequent;
+            return <section className="home-history"><h2>{title}</h2>{items.length ? <div className="home-mini-grid">{items.map(([id, data]) => <ServiceMiniCard key={id} id={id} subtitle={block.id === "home:recent" ? timeAgo(data.last) : `${data.count} visits · ${timeAgo(data.last)}`} badge={block.id === "home:frequent" ? data.count : undefined} />)}</div> : <HomeEmpty text="Your service visits will appear here." />}</section>;
+          }
+          return <WidgetNode wid={block.id} width={block.width} />;
+        }} />
+        </Suspense>
       </div>
-
-      {drawerOpen && <AddWidgetDrawer active={widgets} onToggle={toggleWidget} onClose={() => setDrawerOpen(false)} />}
-      {editOrderOpen && (
-        <LayoutEditModal
-          items={widgets.map(w => ({ id: w, label: widgetLabel(w) }))}
-          order={widgets}
-          onSave={o => { setWidgets(o); setEditOrderOpen(false); }}
-          onCancel={() => setEditOrderOpen(false)}
-        />
-      )}
     </div>
   );
 }
@@ -4697,7 +4654,8 @@ export default function App() {
 }
 
 function AppInner() {
-  const [activePage, setActivePage] = useState(() => new URLSearchParams(window.location.search).has("filesPreview") ? "files" : ["files", "sonarr", "radarr"].includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : "home");
+  useEffect(trackInputModality, []);
+  const [activePage, setActivePage] = useState(() => new URLSearchParams(window.location.search).has("filesPreview") ? "files" : NAV_ITEMS.some(item => item.id === window.location.hash.slice(1)) ? window.location.hash.slice(1) : "home");
   const [menuOpen, setMenuOpen]     = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
@@ -4711,38 +4669,36 @@ function AppInner() {
 
   const [themeColors, setThemeColors] = useState(() => {
     try {
-      const saved = localStorage.getItem("2ez-theme");
+      if (readPreference("2ez-appearance-version") !== "daylight-glass-v1") return DEFAULT_THEME;
+      const saved = readPreference("2ez-theme");
       if (!saved) return DEFAULT_THEME;
       const parsed = JSON.parse(saved);
-      return (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-        ? { ...DEFAULT_THEME, ...parsed } : DEFAULT_THEME;
+      return Object.keys(DEFAULT_THEME).every(key => /^#[0-9a-f]{6}$/i.test(parsed?.[key]))
+        ? Object.fromEntries(Object.keys(DEFAULT_THEME).map(key => [key, parsed[key]])) : DEFAULT_THEME;
     } catch { return DEFAULT_THEME; }
   });
 
-  useEffect(() => {
-    try { localStorage.setItem("2ez-theme", JSON.stringify(themeColors)); } catch { /* Keep appearance usable when browser storage is unavailable. */ }
+  useLayoutEffect(() => {
+    if (readPreference("2ez-appearance-version") !== "daylight-glass-v1") {
+      const previous = readPreference("2ez-theme");
+      if (previous) savePreference("2ez-theme-before-daylight-glass", previous);
+    }
+    savePreference("2ez-theme", JSON.stringify(themeColors));
+    savePreference("2ez-appearance-version", "daylight-glass-v1");
     document.documentElement.style.setProperty("--startup-bg", themeColors.bg);
+    document.documentElement.dataset.appearance = appearanceMode(themeColors);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColors.bg);
   }, [themeColors]);
-
-  useEffect(() => {
-    const img = new Image();
-    img.onload = () => {
-      const link = document.querySelector("link[rel='icon']");
-      if (link) { link.type = "image/png"; link.href = "/logo.png"; }
-    };
-    img.src = "/logo.png";
-  }, []);
 
   // ── Notifications ──────────────────────────────────────────────
   const [notifications, setNotifications] = useState(() => {
     try {
-      const parsed = JSON.parse(localStorage.getItem("2ez-notifications") || "[]");
+      const parsed = JSON.parse(readPreference("2ez-notifications") || "[]");
       return Array.isArray(parsed) ? parsed : [];
     } catch { return []; }
   });
   useEffect(() => {
-    localStorage.setItem("2ez-notifications", JSON.stringify(notifications));
+    savePreference("2ez-notifications", JSON.stringify(notifications));
   }, [notifications]);
 
   const addNotification   = useCallback((n) => setNotifications(p => [n, ...p].slice(0, 50)), []);
@@ -4755,7 +4711,7 @@ function AppInner() {
   const seenAlertIds = useRef(new Set(
     (() => {
       try {
-        const parsed = JSON.parse(localStorage.getItem("2ez-seen-alerts") || "[]");
+        const parsed = JSON.parse(readPreference("2ez-seen-alerts") || "[]");
         return Array.isArray(parsed) ? parsed : [];
       } catch { return []; }
     })()
@@ -4780,23 +4736,32 @@ function AppInner() {
         });
       }
     });
-    if (changed) localStorage.setItem("2ez-seen-alerts", JSON.stringify([...seenAlertIds.current]));
+    if (changed) savePreference("2ez-seen-alerts", JSON.stringify([...seenAlertIds.current]));
   }, [alerts, addNotification]);
 
   // ── Navigation ────────────────────────────────────────────────
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const stackDirty = useRef(false);
   const onStackDirtyChange = useCallback(value => { stackDirty.current = value; }, []);
+  useEffect(() => {
+    const beforeRefresh = event => {
+      event.detail.page = activePage;
+    };
+    window.addEventListener('2ez-before-refresh', beforeRefresh);
+    return () => window.removeEventListener('2ez-before-refresh', beforeRefresh);
+  }, [activePage]);
 
   const navigate = useCallback((page) => {
     if (page !== "docker" && stackDirty.current && !window.confirm("Discard unsaved Compose edits?")) return;
+    if (page === "pc") window.history.replaceState(null, "", "#pc");
+    else if (window.location.hash === "#pc") window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setActivePage(page);
     setMenuOpen(false);
     setMobileSettingsOpen(false);
   }, []);
 
   useEffect(() => {
-    const open = event => { if (["qbittorrent", "unmanic", "files", "sonarr", "radarr"].includes(event.detail)) navigate(event.detail); };
+    const open = event => { if (["qbittorrent", "unmanic", "files", "sonarr", "radarr", "pc"].includes(event.detail)) navigate(event.detail); };
     window.addEventListener("2ez-navigate", open);
     return () => window.removeEventListener("2ez-navigate", open);
   }, [navigate]);
@@ -4804,7 +4769,7 @@ function AppInner() {
   useEffect(() => {
     const openHash = () => {
       const page = window.location.hash.slice(1);
-      if (["files", "sonarr", "radarr"].includes(page)) navigate(page);
+      if (["files", "sonarr", "radarr", "pc"].includes(page)) navigate(page);
     };
     window.addEventListener("hashchange", openHash);
     return () => window.removeEventListener("hashchange", openHash);
@@ -4828,8 +4793,8 @@ function AppInner() {
 
   const [layoutResetKey, setLayoutResetKey] = useState(0);
   const resetLayout = useCallback(() => {
-    localStorage.setItem("2ez-positions-main", JSON.stringify(RESET_POSITIONS));
-    localStorage.setItem("2ez-card-sizes", JSON.stringify(RESET_SIZES));
+    savePreference("2ez-positions-main", JSON.stringify(RESET_POSITIONS));
+    savePreference("2ez-card-sizes", JSON.stringify(RESET_SIZES));
     setLayoutResetKey(k => k + 1);
   }, []);
 
@@ -4844,7 +4809,9 @@ function AppInner() {
     <>
       <style>{GLOBAL_CSS}</style>
       <style>{TWOEZ_CSS}</style>
+      <style>{NIGHT_ROOM_CSS}</style>
       <style>{buildThemeVars(themeColors)}</style>
+      <style>{INTERACTION_CSS}</style>
 
       <NavSidebar
         isOpen={menuOpen}
@@ -4857,9 +4824,11 @@ function AppInner() {
         onResetLayout={resetLayout}
       />
 
+      <Screen page={activePage}>
       {activePage === "home"       && <HomePage            onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} />}
+      {activePage === "pc" && <div className="shell"><PageHeader title="Gaming PC" onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} /><Suspense fallback={<div role="status" style={{ padding: 24 }}>Loading…</div>}><PcPage /></Suspense></div>}
       {activePage === "main"       && <MainPage key={layoutResetKey} onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} />}
-      {activePage === "qbittorrent" && <div className="shell"><PageHeader title="qBittorrent" onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} /><Suspense fallback={<div role="status" style={{ padding: 24 }}>Loading…</div>}><QBittorrentPage /></Suspense></div>}
+      {activePage === "qbittorrent" && <div className="shell qb-shell"><PageHeader title="qBittorrent" onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} /><Suspense fallback={<div role="status" style={{ padding: 24 }}>Loading…</div>}><QBittorrentPage /></Suspense></div>}
       {activePage === "files" && <div className="shell files-shell"><PageHeader title="Files" onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} /><Suspense fallback={<div role="status" style={{ padding: 24 }}>Loading…</div>}><FileBrowserPage /></Suspense></div>}
       {activePage === "unmanic" && <div className="shell"><PageHeader title="Unmanic" onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} /><Suspense fallback={<div role="status" style={{ padding: 24 }}>Loading…</div>}><UnmanicPage /></Suspense></div>}
       {["sonarr", "radarr"].includes(activePage) && <div className="shell"><PageHeader title={SVC[activePage].name} onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} /><Suspense fallback={<div role="status" style={{ padding: 24 }}>Loading…</div>}><ArrPage key={activePage} service={activePage} /></Suspense></div>}
@@ -4867,6 +4836,8 @@ function AppInner() {
       {activePage === "media-auto" && <MediaAutomationPage onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} />}
       {activePage === "media-srv"  && <MediaServerPage     onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} />}
       {activePage === "mgmt"       && <ManagementPage      onMenuToggle={toggleMenu} onNavigate={navigate} bellProps={bellProps} />}
+
+      </Screen>
 
       <BottomTabBar
         activePage={activePage}

@@ -4,7 +4,8 @@
 .qb-intro > div > p:last-child { color: var(--text-dim); font-size: 12px; }
 .qb-top-actions, .qb-detail-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; min-height: 38px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg2); color: var(--text); font: 12px var(--font); cursor: pointer; }
-.qb-button:hover { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+.qb-button:hover { border-color: var(--accent); } }
 .qb-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 .qb-danger { color: var(--error-ink); }
 .qb-page button:disabled, .qb-page select:disabled, .qb-modal :disabled { opacity: .45; cursor: not-allowed; }
@@ -31,7 +32,7 @@
 .qb-filter span { font: 10px var(--mono); }
 .qb-filter.active { background: var(--accent-dim); color: var(--accent); }
 .qb-filter-label { display: block; font: 10px var(--mono); letter-spacing: 1px; color: var(--text-dim); margin: 24px 0 16px; }
-.qb-page select, .qb-modal select, .qb-modal input:not([type=checkbox]), .qb-modal textarea { border: 1px solid var(--card-border); border-radius: 8px; padding: 10px; background: var(--bg); color: var(--text); font: 12px var(--font); max-width: 100%; min-width: 0; }
+.qb-page select, .qb-modal select, .qb-modal input:not([type=checkbox], [type=radio]), .qb-modal textarea { border: 1px solid var(--card-border); border-radius: 8px; padding: 10px; background: var(--bg); color: var(--text); font: 12px var(--font); max-width: 100%; min-width: 0; }
 .qb-filter-label select { width: 100%; margin-top: 12px; }
 .qb-list-head { display: flex; align-items: center; gap: 16px; padding: 16px; }
 .qb-list-head > span { font: 10px var(--mono); color: var(--text-dim); margin-left: auto; white-space: nowrap; }
@@ -51,7 +52,7 @@
 .qb-table th button { background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
 .qb-table td { border-top: 1px solid var(--card-border); padding: 16px 12px; vertical-align: middle; }
 .qb-table td:first-child { padding-left: 16px; }
-.qb-table input[type=checkbox], .qb-modal input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+.qb-table input[type=checkbox], .qb-modal :is(input[type=checkbox], input[type=radio]) { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
 .qb-table tr.selected { background: var(--accent-dim); }
 .qb-table tr.inspected { box-shadow: inset 3px 0 var(--accent); }
 .qb-torrent-name { display: block; font: 700 12px/1.5 var(--font); color: var(--text); background: transparent; border: 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
@@ -95,6 +96,13 @@
 .qb-detail-label { margin: 24px 0 12px; }
 .qb-path { font: 10px/1.8 var(--mono); overflow-wrap: anywhere; }
 .qb-wrap { overflow-wrap: anywhere; line-height: 1.7; }
+.qb-import-status { margin-top: 8px; color: var(--text-dim); font: 11px/1.5 var(--font); }
+.qb-import-warning { color: var(--warning-ink); }
+.qb-import-details { display: grid; gap: 12px; margin: 0 20px 16px; padding: 12px 14px; border: 1px solid var(--card-border); border-radius: 8px; font: 12px/1.6 var(--font); overflow-wrap: anywhere; }
+.qb-import-details h3 { font: 700 12px/1.6 var(--font); }
+.qb-import-details :is(ul,p) { margin-top: 6px; }
+.qb-import-details ul { padding-inline-start: 18px; }
+.qb-transfer-card .qb-import-details { margin-inline: 0; }
 .qb-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .qb-chips span { border: 1px solid var(--card-border); color: var(--text-dim); border-radius: 8px; padding: 6px 8px; font-size: 10px; }
 .qb-detail-actions { padding: 0 20px 20px; }
@@ -116,7 +124,7 @@
 .qb-modal h2 { font-size: 22px; letter-spacing: -.5px; }
 .qb-modal fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .qb-modal label { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; font-size: 12px; }
-.qb-modal input:not([type=checkbox]), .qb-modal select, .qb-modal textarea { width: 100%; }
+.qb-modal input:not([type=checkbox], [type=radio]), .qb-modal select, .qb-modal textarea { width: 100%; }
 .qb-modal textarea { resize: vertical; }
 .qb-modal .qb-check { flex-direction: row; align-items: center; gap: 12px; }
 .qb-modal .qb-check input { flex-shrink: 0; }
@@ -166,7 +174,7 @@
 .qb-layout-bottom .qb-table-scroll { max-height: 440px; overflow: auto; }
 .qb-layout-bottom .qb-table thead { position: sticky; top: 0; z-index: 1; background: var(--card); }
 .qb-layout-bottom .qb-table td { padding-top: 10px; padding-bottom: 10px; }
-.qb-layout-bottom .qb-table small { display: none; }
+.qb-layout-bottom .qb-table small:not(.qb-profile-score), .qb-table .qb-profile-score:empty { display: none; }
 .qb-layout-bottom .qb-detail-heading { padding: 12px 20px 0; }
 .qb-layout-bottom .qb-detail-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(180px, .5fr); align-items: center; gap: 8px 24px; padding: 8px 20px 16px; }
 .qb-layout-bottom .qb-detail-top h2 { font-size: 18px; margin: 0; }
@@ -262,3 +270,56 @@
 .qb-intro h1 { max-width: 34ch; overflow-wrap: anywhere; text-wrap: balance; }
 .qb-top-actions { flex-shrink: 0; }
 .qb-opening-summary { line-height: 1.8; }
+
+/* Fit desktop tables to the viewport; only the transfers and inspector scroll. */
+@media (min-width: 1251px) and (min-height: 900px) {
+  .shell.qb-shell:has(.qb-page:not(.qb-layout-cards)) {
+    height: 100dvh;
+    box-sizing: border-box;
+    padding-bottom: 24px;
+    display: flex;
+    flex-direction: column;
+  }
+  .qb-shell > .header { flex-shrink: 0; }
+  .qb-page:not(.qb-layout-cards) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .qb-page:not(.qb-layout-cards) > * { flex-shrink: 0; }
+  .qb-page:not(.qb-layout-cards) .qb-workspace { flex: 1; min-height: 0; }
+  .qb-page:not(.qb-layout-cards) .qb-center,
+  .qb-page:not(.qb-layout-cards) .qb-center > .qb-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .qb-page:not(.qb-layout-cards) .qb-center > .qb-panel > * { flex-shrink: 0; }
+  .qb-page:not(.qb-layout-cards) .qb-table-scroll {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+  }
+  .qb-page:not(.qb-layout-cards) .qb-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card);
+  }
+  .qb-layout-bottom .qb-workspace > .qb-inspector {
+    flex-shrink: 0;
+    max-height: 45%;
+    overflow: auto;
+  }
+}
+
+.qb-import-button { margin-top: 10px; }
+.qb-modal .qb-import-files { margin-top: 12px; }
+.qb-import-files > div { padding: 12px 0; border-bottom: 1px solid var(--card-border); }
+.qb-modal .qb-import-files .qb-check { margin: 0; align-items: start; overflow-wrap: anywhere; }
+.qb-import-episode { display: block; }
+.qb-import-files ul { padding-inline-start: 42px; margin-top: 6px; overflow-wrap: anywhere; }
+.qb-modal:has(.qb-import-files) footer { flex-wrap: wrap; }

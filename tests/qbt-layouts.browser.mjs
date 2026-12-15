@@ -1,3 +1,4 @@
+import { chooseAppearance } from './appearance.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -6,6 +7,14 @@ const page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotio
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
 const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40);
 let torrents={ [a]:{hash:a,name:'Ubuntu 24.04 Desktop',state:'downloading',progress:.724,size:5700000000,total_size:5700000000,completed:4100000000,category:'Linux',tags:'keep-seeding',dlspeed:19500000,upspeed:284000,eta:84,ratio:.08,save_path:'/downloads/linux',num_seeds:24,num_leechs:8,added_on:1790500000,dl_limit:0,up_limit:0,ratio_limit:-2,seeding_time_limit:-2,inactive_seeding_time_limit:-2}, [b]:{hash:b,name:'Fedora Workstation',state:'stoppedDL',progress:.418,size:2300000000,category:'Linux',tags:'',dlspeed:0,upspeed:0,eta:8640000,save_path:'/downloads/linux'},[c]:{hash:c,name:'Big Buck Bunny',state:'uploading',progress:1,size:1400000000,category:'Open media',tags:'keep-seeding',dlspeed:0,upspeed:820000,save_path:'/downloads/media'} };
+await page.route('**/arr-api/*/**', route => {
+ const url=new URL(route.request().url());
+ if(url.pathname.endsWith('/queue/torrents')) return route.fulfill({json:url.pathname.includes('/sonarr/')
+  ? {hashes:[a],scores:{[a]:0}} : {hashes:[],scores:{}}});
+ if(url.pathname.endsWith('/history/torrent-scores')) return route.fulfill({json:url.pathname.includes('/radarr/') && url.searchParams.get('hashes').split(',').includes(c)
+  ? {scores:{[c]:-25}} : {scores:{}}});
+ return route.fulfill({status:404,json:{}});
+});
 const posts=[];let rid=0;let fail=false;
 const prefs={dl_limit:1024000,up_limit:512000,alt_dl_limit:204800,alt_up_limit:102400,save_path:'/downloads',temp_path_enabled:false,temp_path:'/incomplete',preallocate_all:false,auto_tmm_enabled:false,listen_port:6881,upnp:false,max_connec:500,max_connec_per_torrent:100,dht:true,pex:true,lsd:false,queueing_enabled:true,max_active_downloads:3,max_active_uploads:5,max_active_torrents:8,dont_count_slow_torrents:true,max_ratio_enabled:false,max_ratio:2,max_seeding_time_enabled:false,max_seeding_time:1440};
 await page.route('**/qbt/api/v2/**',async route=>{
@@ -36,8 +45,12 @@ try {
  await page.locator('.nav-item').filter({hasText:'qBittorrent'}).click();
  const view=name=>page.getByRole('button',{name,exact:true});
  await view('Ubuntu 24.04 Desktop').click();
+ await page.getByRole('row').filter({hasText:'Ubuntu 24.04 Desktop'}).getByText('Profile score 0',{exact:true}).waitFor();
+ await page.getByRole('row').filter({hasText:'Big Buck Bunny'}).getByText('Profile score -25',{exact:true}).waitFor();
+ assert.doesNotMatch(await page.getByRole('row').filter({hasText:'Fedora Workstation'}).innerText(),/Profile score/);
+ await page.getByRole('region',{name:'Torrent details',exact:true}).getByText(/Profile score 0/).waitFor();
  await page.getByRole('checkbox',{name:'Select Ubuntu 24.04 Desktop',exact:true}).check();
- await page.locator('.nav-footer').getByRole('button',{name:'Dark',exact:true}).click();
+ await chooseAppearance(page, 'Dark');
  await page.waitForTimeout(2700);
  assert.equal(await view('Split workspace').getAttribute('aria-pressed'),'true');
  const history=page.getByRole('region',{name:'Transfer history for Ubuntu 24.04 Desktop'});
@@ -62,6 +75,7 @@ try {
  await page.screenshot({path:resolve('artifacts/2ez-qbittorrent-layout-dense-built.png'),fullPage:true});
  await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog').count(),0);
  await view('Status board').click();
+ await page.locator('.qb-transfer-card').filter({hasText:'Big Buck Bunny'}).getByText(/Profile score -25/).waitFor();
  await view('Ubuntu 24.04 Desktop').click();
  assert.equal(await page.getByRole('checkbox',{name:'Select Ubuntu 24.04 Desktop',exact:true}).isChecked(),true);
  assert.ok(await page.locator('.qb-transfer-card.expanded .qb-activity').isVisible());
@@ -86,7 +100,7 @@ try {
  assert.equal(posts.at(-1).endpoint,'torrents/stop');assert.equal(new URLSearchParams(posts.at(-1).body).get('hashes'),a);
  await page.locator('.qb-transfer-card.expanded').waitFor();assert.equal(await page.locator('.qb-transfer-card.expanded .qb-activity').count(),1,'Inspector follows transfer changing groups');
  for(const mode of ['Light','Dark','OLED']) {
-  await page.locator('.nav-footer').getByRole('button',{name:mode,exact:true}).click();
+  await chooseAppearance(page, mode);
   for(const name of ['Transfer desk','Split workspace','Status board']) {
    await view(name).click();
    if(name==='Transfer desk')await page.keyboard.press('Escape');

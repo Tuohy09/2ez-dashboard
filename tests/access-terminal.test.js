@@ -10,12 +10,15 @@ const origins = 'https://dashboard.test,http://127.0.0.1:3080'
 const policy = createAccessPolicy({ origins })
 const request = (headers = {}, peer = '127.0.0.1') => ({ socket: { remoteAddress: peer }, headers: { host: 'dashboard.test', ...headers } })
 test('access boundary accepts only loopback or verified tailnet proxy clients and configured hosts', () => {
-  assert.ok(policy.permits(request()))
+  assert.ok(policy.permits(request({ host: '127.0.0.1:3080' })))
+  assert.equal(policy.permits(request()), false)
+  assert.equal(policy.permits(request({ 'x-forwarded-for': '' })), false)
+  assert.equal(policy.permits(request({ 'x-forwarded-for': '100.70.1.2', origin: 'http://127.0.0.1:3080' })), false)
   assert.ok(policy.permits(request({ 'x-forwarded-for': '100.70.1.2' })))
   assert.ok(policy.permits(request({ 'x-forwarded-for': 'fd7a:115c:a1e0::123' })))
   for (const req of [request({}, '192.168.1.20'), request({ host: 'rebound.attacker.test' }), request({ origin: 'https://evil.test' }), request({ 'x-forwarded-for': '100.70.1.2, 192.168.1.20' }), request({ 'x-forwarded-for': 'not-an-ip' }), request({ 'sec-fetch-site': 'cross-site' })]) assert.equal(policy.permits(req), false)
   assert.equal(policy.permits(request(), true), false)
-  assert.ok(policy.permits(request({ origin: 'https://dashboard.test' }), true))
+  assert.ok(policy.permits(request({ origin: 'https://dashboard.test', 'x-forwarded-for': '100.70.1.2' }), true))
 })
 test('WebSocket rejects missing/foreign origins before spawning and bounds sessions and input', async t => {
   const server = http.createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))

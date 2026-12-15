@@ -1,0 +1,251 @@
+/* Selected 2ez Daylight Glass preview, 2026-10-22. Scoped to its named appearance. */
+@font-face { font-family: 'Daylight Manrope'; src: url('/fonts/daylight-manrope.woff2') format('woff2'); font-weight: 400 800; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Daylight Mono'; src: url('/fonts/daylight-dm-mono.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+.daylight-only { display: none; }
+:root[data-appearance=daylight-glass] {
+ --font:'Daylight Manrope',Manrope,system-ui,sans-serif; --mono:'Daylight Mono',monospace; --radius:25px;
+ --glass-panel:linear-gradient(155deg,rgba(57,74,101,.45),rgba(25,34,49,.76) 56%);
+ --glass-navigation:linear-gradient(155deg,rgba(63,83,114,.40),rgba(24,33,48,.68) 68%);
+ --glass-control:linear-gradient(160deg,rgba(208,226,255,.09),rgba(153,184,234,.035));
+ --glass-selected:linear-gradient(160deg,rgba(117,159,255,.28),rgba(93,135,228,.13));
+ --glass-primary:linear-gradient(165deg,#a6bfff,#83a4ff 62%,#7898f0);
+ --glass-shadow:inset 0 1px rgba(240,247,255,.08),0 14px 36px rgba(4,10,23,.17);
+ --glass-control-shadow:inset 0 1px rgba(247,250,255,.055),0 3px 7px rgba(8,14,27,.06);
+ --text-dim:#bdc9df; --color-muted:#bdc9df; --color-live:#c6e998; --color-blue:#a9c6f5;
+ --card-border:rgba(183,207,247,.14); --color-border:rgba(183,207,247,.14); --on-accent:#101b32;
+ --accent-dim:rgba(121,163,255,.15); --ok:#c6e998; --night-glyph-ink:#c6d7ff;
+ --night-inset:#1c2533; --night-stage-border:rgba(190,212,255,.17);
+}
+/* These rules are prefixed to the selected appearance during authoring. */
+:root[data-appearance=daylight-glass] body { background:radial-gradient(ellipse at 84% 1%,rgba(91,128,205,.23),transparent 49%),radial-gradient(ellipse at 32% 92%,rgba(68,103,153,.13),transparent 52%),#141923; background-attachment:fixed; -webkit-font-smoothing:antialiased; }
+:root[data-appearance=daylight-glass] #root { background:transparent; }
+:root[data-appearance=daylight-glass] .daylight-only { display:block; }
+:root[data-appearance=daylight-glass] :where(button,a,input,textarea,select):focus-visible { outline:2px solid #b5cdff; outline-offset:3px; }
+:root[data-appearance=daylight-glass] .shell { padding:24px 28px 40px; }
+:root[data-appearance=daylight-glass] .night-home { padding-top:0; }
+:root[data-appearance=daylight-glass] .header, :root[data-appearance=daylight-glass] .night-home .header { min-height:100px; height:auto; margin:0 0 24px; padding:22px 4px; border:0; background:transparent; }
+:root[data-appearance=daylight-glass] .header-left { min-width:0; }
+:root[data-appearance=daylight-glass] .header-titles { min-width:0; }
+:root[data-appearance=daylight-glass] .header-page-label { font-size:28px; font-weight:750; letter-spacing:-.7px; line-height:1.25; margin-top:4px; }
+:root[data-appearance=daylight-glass] .overview-breadcrumb { font-size:12px; font-weight:400; color:var(--text-dim); }
+:root[data-appearance=daylight-glass] .header-right { gap:8px; }
+:root[data-appearance=daylight-glass] .header-clock, :root[data-appearance=daylight-glass] .night-home .header-clock { display:none; }
+:root[data-appearance=daylight-glass] .search-bar, :root[data-appearance=daylight-glass] .night-service-filter { border:1px solid rgba(191,213,255,.16); border-radius:22px; background:linear-gradient(180deg,rgba(198,219,255,.09),rgba(130,160,211,.04)); box-shadow:inset 0 1px rgba(245,249,255,.05); }
+:root[data-appearance=daylight-glass] .search-bar-input { font:12px var(--font); height:40px; }
+:root[data-appearance=daylight-glass] .search-bar-input::placeholder { color:var(--text-dim); opacity:1; }
+:root[data-appearance=daylight-glass] .search-icon-btn, :root[data-appearance=daylight-glass] .term-header-btn, :root[data-appearance=daylight-glass] .bell-btn, :root[data-appearance=daylight-glass] .edit-layout-btn, :root[data-appearance=daylight-glass] .qb-icon-button, :root[data-appearance=daylight-glass] .icon-btn { width:40px; height:40px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(185,208,248,.19); border-radius:18px; background:var(--glass-control); box-shadow:var(--glass-control-shadow); color:var(--text-dim); padding:0; }
+:root[data-appearance=daylight-glass] .search-icon-btn { display:none; }
+:root[data-appearance=daylight-glass] .live-badge { border-radius:20px; background:rgba(172,201,255,.055); border-color:rgba(190,212,255,.18); color:var(--text-dim); font-size:10px; }
+:root[data-appearance=daylight-glass] .nav-sidebar { width:230px; padding:30px 16px 20px; background:var(--glass-navigation); border-right:1px solid rgba(191,211,248,.10); backdrop-filter:blur(24px) saturate(125%); -webkit-backdrop-filter:blur(24px) saturate(125%); box-shadow:inset 1px 0 rgba(255,255,255,.04); --text:#f3f6ff; --text-dim:#bdc9df; --card-border:rgba(183,207,247,.14); }
+:root[data-appearance=daylight-glass] .nav-header { padding:0 15px 27px; }
+:root[data-appearance=daylight-glass] .night-wordmark { font-size:35px; font-weight:800; }
+:root[data-appearance=daylight-glass] .brand-period { color:#88a9ff; }
+:root[data-appearance=daylight-glass] .nav-section-lbl { font:11px var(--font); color:var(--text-dim); letter-spacing:0; text-transform:none; padding:12px 15px; }
+:root[data-appearance=daylight-glass] .nav-item { font-size:12px; min-height:43px; padding:10px 14px; border:1px solid transparent; border-radius:18px; gap:12px; color:var(--text-dim); font-weight:600; margin-bottom:3px; }
+:root[data-appearance=daylight-glass] .nav-item.active { color:#c6d7ff; background:var(--glass-selected); border-color:rgba(160,190,255,.22); box-shadow:inset 0 1px rgba(255,255,255,.09),0 5px 16px rgba(8,15,31,.14); }
+:root[data-appearance=daylight-glass] .nav-item.active .nav-item-icon { color:#c6d7ff; }
+:root[data-appearance=daylight-glass] .nav-item-icon, :root[data-appearance=daylight-glass] .nav-item-icon svg { width:18px; height:18px; }
+:root[data-appearance=daylight-glass] .nav-footer { padding-top:20px; border-color:var(--card-border); }
+:root[data-appearance=daylight-glass] .nav-footer .settings-cog-btn, :root[data-appearance=daylight-glass] .nav-footer .alerts-nav-btn { font-size:12px; min-height:43px; border-radius:18px; }
+:root[data-appearance=daylight-glass] .appearance-toggle { grid-template-columns:repeat(3,minmax(0,1fr)); border-radius:18px; background:rgba(15,24,40,.25); border-color:var(--card-border); }
+:root[data-appearance=daylight-glass] .appearance-toggle button { border-radius:14px; }
+:root[data-appearance=daylight-glass] .appearance-toggle button:first-child, :root[data-appearance=daylight-glass] .appearance-toggle button:nth-child(2) { grid-column:1/-1; }
+:root[data-appearance=daylight-glass] .appearance-toggle button[aria-pressed=true] { color:#c6d7ff; background:var(--glass-selected); border-color:rgba(160,190,255,.22); }
+:root[data-appearance=daylight-glass] .appearance-dot-daylight-glass { background:#88a9ff; border-color:#c6d7ff; }
+:root[data-appearance=daylight-glass] .nav-footer .appearance-toggle button[aria-pressed=true] { color:#c6d7ff; }
+:root[data-appearance=daylight-glass] :is(.card,.svc-card,.live-svc-card,.overview-panel,.overview-metric,.qb-panel,.qb-detail,.qb-list-panel,.qb-activity,.dm-panel,.pc-panel,.pc-metrics,.fb-panel,.fb-pane,.arr-panel,.um-panel,.sm-card) { background:var(--glass-panel); border:1px solid rgba(190,212,255,.17); border-radius:25px; backdrop-filter:blur(26px) saturate(125%); -webkit-backdrop-filter:blur(26px) saturate(125%); box-shadow:var(--glass-shadow); }
+:root[data-appearance=daylight-glass] :is(.qb-button,.pc-button,.fb-button,.sm-button,.home-add-widget-btn,.home-edit-order-btn,.overview-primary,.layout-modal-arrow,.layout-modal-cancel,.layout-modal-save,.ce-button) { background:var(--glass-control); border-color:rgba(185,208,248,.19); border-radius:18px; box-shadow:var(--glass-control-shadow); }
+:root[data-appearance=daylight-glass] :is(.qb-primary,.pc-primary,.fb-primary,.home-add-widget-btn,.overview-primary,.layout-modal-save) { background:var(--glass-primary); color:#101b32; border-color:#a6bfff; box-shadow:inset 0 1px rgba(255,255,255,.44),0 5px 16px rgba(42,76,155,.22); }
+:root[data-appearance=daylight-glass] :is(.pc-tabs,.arr-sections,.qb-detail-tabs,.dm-tabs,.sm-tabs) { gap:8px; padding:8px 0; }
+:root[data-appearance=daylight-glass] :is(.pc-tabs,.arr-sections,.qb-detail-tabs,.dm-tabs,.sm-tabs) button { padding:9px 14px; border-radius:18px; border:1px solid transparent; background:transparent; min-height:39px; }
+:root[data-appearance=daylight-glass] :is(.pc-tabs,.arr-sections,.qb-detail-tabs,.dm-tabs,.sm-tabs) :is(button[aria-current=page],button[aria-pressed=true],button[aria-selected=true],button.active) { color:#c6d7ff; background:rgba(121,163,255,.15); border-color:rgba(159,190,255,.16); box-shadow:inset 0 1px rgba(255,255,255,.06); }
+:root[data-appearance=daylight-glass] input:not([type=checkbox],[type=radio],[type=range],[type=color]), :root[data-appearance=daylight-glass] select, :root[data-appearance=daylight-glass] textarea:not(.xterm-helper-textarea) { border-radius:18px; border-color:rgba(185,208,248,.19); }
+:root[data-appearance=daylight-glass] .search-bar-input, :root[data-appearance=daylight-glass] .night-service-filter input { border:0; background:transparent; border-radius:0; }
+:root[data-appearance=daylight-glass] .qb-table th, :root[data-appearance=daylight-glass] .fb-list-head { background:rgba(15,24,40,.2); }
+:root[data-appearance=daylight-glass] :is(.qb-transfer-card,.fb-row,.arr-library-item)[aria-selected=true], :root[data-appearance=daylight-glass] .fb-row.is-selected { background:linear-gradient(115deg,rgba(133,171,255,.24),rgba(111,153,248,.13)); border-color:rgba(163,194,255,.24); }
+:root[data-appearance=daylight-glass] :is(.qb-state,.pc-tag,.service-tag) { border-radius:20px; }
+/* Overview composition from the approved dashboard study. */
+:root[data-appearance=daylight-glass] .night-home .overview-heading { padding:0 4px; margin:0 0 22px; align-items:center; }
+:root[data-appearance=daylight-glass] .night-home .overview-heading h1 { font-size:30px; font-weight:750; letter-spacing:-.9px; line-height:1.25; margin:8px 0 9px; }
+:root[data-appearance=daylight-glass] .night-home .eyebrow { font:600 10px var(--font); letter-spacing:1.25px; }
+:root[data-appearance=daylight-glass] .night-home .overview-date { font-size:13px; line-height:1.6; }
+:root[data-appearance=daylight-glass] .overview-primary { min-height:42px; padding:10px 18px; gap:12px; font:600 13px var(--font); }
+:root[data-appearance=daylight-glass] .night-home .overview-state { padding:0 4px; margin-bottom:21px; background:transparent; border:0; min-height:0; align-items:center; }
+:root[data-appearance=daylight-glass] .night-home .overview-state strong { font-size:12px; font-weight:500; }
+:root[data-appearance=daylight-glass] .night-home .overview-state.is-ready p { display:none; }
+:root[data-appearance=daylight-glass] .night-home .overview-state p { font-size:12px; line-height:1.7; }
+:root[data-appearance=daylight-glass] .night-home .state-host { font:11px var(--font); }
+:root[data-appearance=daylight-glass] .night-overview { grid-template-columns:minmax(0,1.6fr) minmax(290px,1fr); gap:18px; }
+:root[data-appearance=daylight-glass] .night-network.card { background:var(--glass-panel); border:1px solid rgba(190,212,255,.17); border-radius:25px; padding:22px 24px 18px; min-height:275px; box-shadow:var(--glass-shadow); }
+:root[data-appearance=daylight-glass] .night-network .home-net-head { margin-bottom:18px; gap:14px; }
+:root[data-appearance=daylight-glass] .night-network .home-net-head .eyebrow { margin-bottom:7px; }
+:root[data-appearance=daylight-glass] .night-network .card-title { font:650 18px/1.4 var(--font); letter-spacing:-.4px; }
+:root[data-appearance=daylight-glass] .night-network .home-net-head .label-xs { display:none; }
+:root[data-appearance=daylight-glass] .night-network .home-range-selector { border:1px solid rgba(183,207,247,.12); border-radius:18px; background:rgba(15,24,40,.36); gap:2px; padding:3px; }
+:root[data-appearance=daylight-glass] .night-network .home-range-btn { font:11px var(--font); min-height:33px; padding:7px 12px; border-radius:14px; }
+:root[data-appearance=daylight-glass] .night-network .home-range-btn.active { background:linear-gradient(160deg,rgba(131,171,255,.27),rgba(96,140,231,.17)); color:#dae5ff; box-shadow:inset 0 1px rgba(239,246,255,.12),0 2px 5px rgba(4,10,23,.16); }
+:root[data-appearance=daylight-glass] .night-network-values { gap:44px; margin-bottom:12px; }
+:root[data-appearance=daylight-glass] .night-network-values span { font:11px var(--font); margin-bottom:6px; }
+:root[data-appearance=daylight-glass] .night-network-values strong { font:600 30px/1.3 var(--font); letter-spacing:-1px; }
+:root[data-appearance=daylight-glass] .night-network .home-net-chart { height:104px; margin-top:6px; }
+:root[data-appearance=daylight-glass] .night-network .home-net-legend { margin-top:12px; gap:14px; }
+:root[data-appearance=daylight-glass] .night-network .home-net-legend-item { font-size:10px; }
+:root[data-appearance=daylight-glass] .night-overview .overview-metrics { gap:14px; }
+:root[data-appearance=daylight-glass] .night-overview .overview-metric { padding:18px 20px; border-radius:25px; justify-content:center; }
+:root[data-appearance=daylight-glass] .night-overview .metric-label { font:12px var(--font); }
+:root[data-appearance=daylight-glass] .night-overview .overview-metric strong { font:600 28px/1.2 var(--font); letter-spacing:-1px; margin:12px 0; }
+:root[data-appearance=daylight-glass] .night-overview .metric-track { margin-bottom:10px; }
+:root[data-appearance=daylight-glass] .night-overview .metric-note { font:10px/1.6 var(--font); }
+:root[data-appearance=daylight-glass] .overview-services { background:var(--glass-panel); border:1px solid rgba(190,212,255,.17); border-radius:25px; backdrop-filter:blur(26px) saturate(125%); -webkit-backdrop-filter:blur(26px) saturate(125%); box-shadow:var(--glass-shadow); overflow:hidden; }
+:root[data-appearance=daylight-glass] .night-overview .overview-services .overview-panel-head { padding:22px 24px 17px; }
+:root[data-appearance=daylight-glass] .night-overview .overview-panel-head .eyebrow { margin-bottom:7px; }
+:root[data-appearance=daylight-glass] .night-overview h2 { font:650 18px/1.4 var(--font); letter-spacing:-.4px; }
+:root[data-appearance=daylight-glass] .night-overview .overview-text-button { font:600 12px var(--font); }
+:root[data-appearance=daylight-glass] .night-service-filter { margin:0 16px 14px; padding:0 14px; }
+:root[data-appearance=daylight-glass] .night-service-filter input { font:12px var(--font); height:42px; }
+:root[data-appearance=daylight-glass] .night-service-grid { display:flex; flex-direction:column; gap:2px; padding:0 8px 5px; }
+:root[data-appearance=daylight-glass] .night-service-grid .overview-service { display:flex; flex-direction:row; align-items:center; gap:12px; min-height:59px; width:100%; padding:9px 13px; background:transparent; border:1px solid transparent; border-radius:15px; box-shadow:none; }
+:root[data-appearance=daylight-glass] .night-service-grid .overview-service-icon { width:34px; height:34px; border-radius:13px; border:1px solid rgba(185,208,248,.14); background:rgba(137,175,255,.07); color:#c6d7ff; box-shadow:inset 0 1px rgba(255,255,255,.035); }
+:root[data-appearance=daylight-glass] .night-service-grid .overview-service-copy { min-width:0; width:auto; flex:1; }
+:root[data-appearance=daylight-glass] .night-service-grid .overview-service-copy strong { font:600 13px var(--font); overflow-wrap:anywhere; }
+:root[data-appearance=daylight-glass] .night-service-grid .overview-service-copy>span { font:11px/1.5 var(--font); margin-top:3px; overflow-wrap:anywhere; }
+:root[data-appearance=daylight-glass] .service-memory { color:var(--text-dim); font:10px var(--mono); margin-left:auto; white-space:nowrap; }
+:root[data-appearance=daylight-glass] .night-service-grid .service-state { margin:0 0 0 10px; font:10px var(--font); flex-shrink:0; max-width:120px; white-space:normal; text-align:right; }
+:root[data-appearance=daylight-glass] .night-service-grid .service-arrow { position:static; font-size:14px; margin-left:3px; flex-shrink:0; }
+:root[data-appearance=daylight-glass] .night-overview .service-footnote { border-top:1px solid rgba(183,207,247,.09); padding:13px 24px; font:10px/1.6 var(--font); }
+:root[data-appearance=daylight-glass] .night-activity { gap:18px; }
+:root[data-appearance=daylight-glass] .night-downloads { border-radius:25px; }
+:root[data-appearance=daylight-glass] .night-downloads .overview-panel-head { padding:22px 24px 20px; }
+:root[data-appearance=daylight-glass] .night-downloads h2 { font-size:17px; }
+:root[data-appearance=daylight-glass] .night-transfer, :root[data-appearance=daylight-glass] .night-transfer-message { padding:0 24px 21px; }
+:root[data-appearance=daylight-glass] .night-transfer-name { margin-bottom:15px; }
+:root[data-appearance=daylight-glass] .night-transfer-name strong { font:500 12px var(--font); }
+:root[data-appearance=daylight-glass] .night-transfer-name>span { font:11px var(--mono); }
+:root[data-appearance=daylight-glass] .night-transfer-meta { font:10px/1.7 var(--font); margin-top:13px; }
+:root[data-appearance=daylight-glass] .night-transfer-footer { padding:12px 24px; border-color:rgba(183,207,247,.09); font:10px var(--font); }
+:root[data-appearance=daylight-glass] .night-transfer-footer .overview-text-button { font-size:10px; }
+:root[data-appearance=daylight-glass] .night-pc.live-svc-card { border-radius:25px; padding:22px 24px; grid-template-columns:38px minmax(0,1fr); gap:8px 12px; }
+:root[data-appearance=daylight-glass] .night-pc-icon { width:38px; height:38px; border-radius:14px; background:rgba(137,175,255,.07); color:#c6d7ff; }
+:root[data-appearance=daylight-glass] .night-pc .pc-widget-head { font-size:14px; }
+:root[data-appearance=daylight-glass] .night-pc .pc-status { font-size:10px; }
+:root[data-appearance=daylight-glass] .night-pc>.pc-muted { font-size:11px; line-height:1.7; }
+:root[data-appearance=daylight-glass] .night-pc .pc-button { min-height:42px; font-size:12px; background:var(--glass-control); }
+:root[data-appearance=daylight-glass] .night-pc .pc-button.pc-primary { background:var(--glass-primary); color:#101b32; }
+:root[data-appearance=daylight-glass] .night-home .home-widgets-section { margin-top:26px; padding-top:22px; }
+:root[data-appearance=daylight-glass] .home-widgets-head .eyebrow { font-size:10px; }
+:root[data-appearance=daylight-glass] .home-widgets-empty { border-radius:25px; background:rgba(137,175,255,.025); }
+:root[data-appearance=daylight-glass] .refresh-button { background:var(--glass-control); border-color:rgba(185,208,248,.19); border-radius:18px; box-shadow:var(--glass-control-shadow); }
+/* Real dialogs, menus, and service controls use the same material roles. */
+:root[data-appearance=daylight-glass] :is(dialog.settings-panel,dialog.qb-modal,dialog.term-modal,dialog.widget-drawer,dialog.layout-modal,.notif-drawer,.mobile-more,.search-results-drop,.search-mobile-overlay) { background:linear-gradient(155deg,rgba(57,74,101,.70),rgba(25,34,49,.92) 56%); border:1px solid rgba(190,212,255,.17); border-radius:25px; backdrop-filter:blur(26px) saturate(125%); -webkit-backdrop-filter:blur(26px) saturate(125%); box-shadow:var(--glass-shadow); }
+:root[data-appearance=daylight-glass] .notif-drawer-header, :root[data-appearance=daylight-glass] .mobile-more-heading { background:#202b3b; }
+:root[data-appearance=daylight-glass] .dialog-head, :root[data-appearance=daylight-glass] .settings-panel-header { gap:14px; }
+:root[data-appearance=daylight-glass] .settings-panel .close-btn, :root[data-appearance=daylight-glass] .notif-drawer .close-btn { border-radius:18px; }
+:root[data-appearance=daylight-glass] .theme-btn, :root[data-appearance=daylight-glass] .widget-chip { border-radius:18px; }
+:root[data-appearance=daylight-glass] .settings-section-lbl { color:var(--text-dim); }
+@media(hover:hover) and (pointer:fine) {
+ :root[data-appearance=daylight-glass] .nav-item:hover:not(.active) { color:var(--text); background:rgba(184,205,244,.07); }
+ :root[data-appearance=daylight-glass] :is(.card,.svc-card,.live-svc-card,.overview-metric):hover { background:var(--glass-panel); border-color:rgba(163,194,255,.32); box-shadow:var(--glass-shadow); transform:none; }
+ :root[data-appearance=daylight-glass] .night-network.card:hover { background:var(--glass-panel); }
+ :root[data-appearance=daylight-glass] .night-service-grid .overview-service:hover { background:linear-gradient(115deg,rgba(133,171,255,.24),rgba(111,153,248,.13)); border:1px solid rgba(163,194,255,.24); box-shadow:inset 0 1px rgba(255,255,255,.08),0 4px 12px rgba(7,13,27,.08); }
+ :root[data-appearance=daylight-glass] :is(.qb-button,.pc-button,.fb-button,.refresh-button,.term-header-btn,.bell-btn):hover:not(:disabled) { background:rgba(180,206,255,.15); border-color:rgba(185,208,248,.32); }
+ :root[data-appearance=daylight-glass] :is(.qb-primary,.pc-primary,.fb-primary,.home-add-widget-btn,.overview-primary):hover:not(:disabled) { background:var(--glass-primary); color:#101b32; }
+}
+@media(min-width:768px) { :root[data-appearance=daylight-glass] #root { padding-left:230px; } }
+@media(min-width:768px) and (max-width:1180px) {
+ :root[data-appearance=daylight-glass] .shell { padding-left:20px; padding-right:20px; }
+ :root[data-appearance=daylight-glass] .night-overview { grid-template-columns:minmax(0,1.6fr) minmax(265px,1fr); gap:14px; }
+ :root[data-appearance=daylight-glass] .night-network.card { padding:20px; }
+ :root[data-appearance=daylight-glass] .night-network .home-net-head { flex-wrap:wrap; }
+ :root[data-appearance=daylight-glass] .night-network-values { gap:22px; }
+ :root[data-appearance=daylight-glass] .night-network-values strong { font-size:26px; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metrics { gap:10px; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metric { padding:17px 14px; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metric strong { font-size:25px; }
+ :root[data-appearance=daylight-glass] .service-memory { display:none; }
+ :root[data-appearance=daylight-glass] .header .search-bar { display:none; }
+ :root[data-appearance=daylight-glass] .header .search-icon-btn { display:inline-flex; }
+}
+@media(min-width:768px) and (max-width:999px) {
+ :root[data-appearance=daylight-glass] .night-overview { grid-template-columns:minmax(0,1fr); }
+ :root[data-appearance=daylight-glass] .night-network.card, :root[data-appearance=daylight-glass] .night-overview .overview-metrics, :root[data-appearance=daylight-glass] .night-overview .overview-services, :root[data-appearance=daylight-glass] .night-activity { grid-column:1; grid-row:auto; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ :root[data-appearance=daylight-glass] .uptime-strip { display:none; }
+}
+@media(max-width:767px) {
+ :root[data-appearance=daylight-glass] .shell, :root[data-appearance=daylight-glass] .night-home { padding:calc(110px + var(--safe-area-top)) max(10px,env(safe-area-inset-right,0px)) calc(var(--mobile-nav-height) + 16px) max(10px,env(safe-area-inset-left,0px)); }
+ :root[data-appearance=daylight-glass] .header, :root[data-appearance=daylight-glass] .night-home .header { min-height:calc(92px + var(--safe-area-top)); padding:calc(14px + var(--safe-area-top)) max(10px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px)); margin:0; background:var(--glass-navigation); border-bottom:1px solid rgba(191,211,248,.1); backdrop-filter:blur(24px) saturate(125%); -webkit-backdrop-filter:blur(24px) saturate(125%); }
+ :root[data-appearance=daylight-glass] .header-page-label { font-size:23px; margin-top:4px; }
+ :root[data-appearance=daylight-glass] .overview-breadcrumb { font-size:10px; }
+ :root[data-appearance=daylight-glass] .overview-breadcrumb .breadcrumb-parent { display:inline; }
+ :root[data-appearance=daylight-glass] .overview-breadcrumb .breadcrumb-parent>span { display:none; }
+ :root[data-appearance=daylight-glass] .overview-breadcrumb .breadcrumb-current { display:none; }
+ :root[data-appearance=daylight-glass] .header-right, :root[data-appearance=daylight-glass] .night-home .header-right { gap:3px; }
+ :root[data-appearance=daylight-glass] .search-icon-btn, :root[data-appearance=daylight-glass] .term-header-btn, :root[data-appearance=daylight-glass] .bell-btn, :root[data-appearance=daylight-glass] .edit-layout-btn { min-width:44px; min-height:44px; width:44px; height:44px; }
+ :root[data-appearance=daylight-glass] .header .search-icon-btn { display:inline-flex; }
+ :root[data-appearance=daylight-glass] .header .live-badge { padding:4px; }
+ :root[data-appearance=daylight-glass] .header-left { overflow:hidden; }
+ :root[data-appearance=daylight-glass] .night-home .overview-heading { display:flex; flex-direction:column; align-items:stretch; gap:0; padding:0 6px; margin-bottom:20px; }
+ :root[data-appearance=daylight-glass] .night-home .overview-heading h1 { font-size:28px; margin:8px 0; }
+ :root[data-appearance=daylight-glass] .night-home .overview-date { font-size:12px; }
+ :root[data-appearance=daylight-glass] .night-home .overview-heading .overview-primary { width:100%; max-width:none; min-width:0; min-height:44px; font:600 13px var(--font); gap:12px; margin-top:17px; padding:10px 18px; }
+ :root[data-appearance=daylight-glass] .night-home .overview-primary span { font-size:15px; }
+ :root[data-appearance=daylight-glass] .night-home .overview-state { padding:0 8px; gap:8px; margin-bottom:18px; }
+ :root[data-appearance=daylight-glass] .night-home .overview-state strong { font-size:11px; }
+ :root[data-appearance=daylight-glass] .night-home .overview-state p { font-size:11px; }
+ :root[data-appearance=daylight-glass] .night-overview { gap:14px; }
+ :root[data-appearance=daylight-glass] .night-network.card { border-radius:23px; padding:20px 18px 16px; min-height:0; }
+ :root[data-appearance=daylight-glass] .night-network .home-net-head { gap:10px; margin-bottom:17px; }
+ :root[data-appearance=daylight-glass] .night-network .card-title { font-size:17px; }
+ :root[data-appearance=daylight-glass] .night-network .home-range-btn { min-height:40px; padding:6px 10px; font-size:10px; }
+ :root[data-appearance=daylight-glass] .night-network-values { gap:30px; margin:0 0 12px; }
+ :root[data-appearance=daylight-glass] .night-network-values strong { font-size:27px; }
+ :root[data-appearance=daylight-glass] .night-network .home-net-chart { height:105px; }
+ :root[data-appearance=daylight-glass] .night-network .home-net-legend { gap:12px; flex-wrap:wrap; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metrics { gap:12px; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metric { border-radius:23px; padding:17px 18px; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metric strong { font-size:28px; margin:12px 0; }
+ :root[data-appearance=daylight-glass] .night-overview .metric-label { font-size:12px; }
+ :root[data-appearance=daylight-glass] .night-overview .metric-note { font-size:10px; }
+ :root[data-appearance=daylight-glass] .overview-services { border-radius:23px; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-services .overview-panel-head { padding:21px 18px 16px; }
+ :root[data-appearance=daylight-glass] .overview-services .overview-panel-head .eyebrow { display:none; }
+ :root[data-appearance=daylight-glass] .night-service-filter { margin:0 12px 12px; min-height:44px; }
+ :root[data-appearance=daylight-glass] .night-service-filter input { height:44px; }
+ :root[data-appearance=daylight-glass] .night-service-grid { gap:2px; padding:0 6px 6px; }
+ :root[data-appearance=daylight-glass] .night-service-grid .overview-service { min-height:69px; padding:10px; gap:10px; }
+ :root[data-appearance=daylight-glass] .night-service-grid .overview-service-icon { width:35px; height:35px; }
+ :root[data-appearance=daylight-glass] .night-service-grid .overview-service-copy strong { font-size:13px; }
+ :root[data-appearance=daylight-glass] .night-service-grid .overview-service-copy>span { font-size:11px; }
+ :root[data-appearance=daylight-glass] .service-memory { display:none; }
+ :root[data-appearance=daylight-glass] .night-service-grid .service-state { font-size:9px; margin:0; max-width:83px; }
+ :root[data-appearance=daylight-glass] .night-service-grid .service-arrow { margin-left:0; }
+ :root[data-appearance=daylight-glass] .night-overview .service-footnote { padding:12px 17px; font-size:9px; }
+ :root[data-appearance=daylight-glass] .night-activity { gap:14px; }
+ :root[data-appearance=daylight-glass] .night-downloads, :root[data-appearance=daylight-glass] .night-pc.live-svc-card { border-radius:23px; }
+ :root[data-appearance=daylight-glass] .night-downloads .overview-panel-head { padding:20px 18px; }
+ :root[data-appearance=daylight-glass] .night-transfer, :root[data-appearance=daylight-glass] .night-transfer-message { padding-left:18px; padding-right:18px; }
+ :root[data-appearance=daylight-glass] .night-transfer-footer { padding-left:18px; padding-right:18px; }
+ :root[data-appearance=daylight-glass] .night-pc.live-svc-card { padding:20px 18px; }
+ :root[data-appearance=daylight-glass] :is(.pc-panel,.dm-panel,.fb-panel,.arr-panel,.qb-panel,.qb-detail,.home-widgets-empty,dialog.settings-panel,dialog.qb-modal,.mobile-more) { border-radius:23px; }
+ :root[data-appearance=daylight-glass] .bottom-tab-bar { background:linear-gradient(150deg,rgba(54,73,104,.76),rgba(25,35,51,.86)); border-top:1px solid rgba(190,212,255,.15); backdrop-filter:blur(24px) saturate(125%); -webkit-backdrop-filter:blur(24px) saturate(125%); gap:2px; padding-left:max(7px,env(safe-area-inset-left,0px)); padding-right:max(7px,env(safe-area-inset-right,0px)); }
+ :root[data-appearance=daylight-glass] .tab-item { border:1px solid transparent; border-radius:18px; margin-top:5px; padding:6px 0; }
+ :root[data-appearance=daylight-glass] .tab-item.active { color:#c6d7ff; background:rgba(121,163,255,.17); border-color:rgba(160,190,255,.22); box-shadow:inset 0 1px rgba(255,255,255,.09); }
+ :root[data-appearance=daylight-glass] .mobile-more button { border-radius:18px; }
+ :root[data-appearance=daylight-glass] .mobile-more button[aria-current=page] { color:#c6d7ff; background:var(--glass-selected); }
+}
+@media(max-width:350px) {
+ :root[data-appearance=daylight-glass] .night-network-values { gap:20px; }
+ :root[data-appearance=daylight-glass] .night-network-values strong { font-size:25px; }
+ :root[data-appearance=daylight-glass] .night-overview .overview-metric { padding:16px 14px; }
+ :root[data-appearance=daylight-glass] .night-overview .metric-note { font-size:9px; }
+ :root[data-appearance=daylight-glass] .night-service-grid .service-arrow { display:none; }
+ :root[data-appearance=daylight-glass] .night-service-grid .service-state { font-size:8px; max-width:68px; }
+ :root[data-appearance=daylight-glass] .night-service-grid .overview-service-copy>span { font-size:10px; }
+ :root[data-appearance=daylight-glass] .header, :root[data-appearance=daylight-glass] .night-home .header { padding-left:max(12px,env(safe-area-inset-left,0px)); padding-right:max(6px,env(safe-area-inset-right,0px)); }
+ :root[data-appearance=daylight-glass] .header-right, :root[data-appearance=daylight-glass] .night-home .header-right { gap:2px; }
+}
+@supports not (backdrop-filter:blur(1px)) {
+ :root[data-appearance=daylight-glass] { --glass-panel:#202b3b; --glass-navigation:#202b3b; }
+ :root[data-appearance=daylight-glass] :is(.nav-sidebar,.card,.svc-card,.live-svc-card,.overview-panel,.overview-metric,.overview-services,.night-network.card,.pc-panel,.dm-panel,.fb-panel,.arr-panel,.qb-panel,dialog,.notif-drawer,.mobile-more,.bottom-tab-bar) { background:#202b3b; }
+}
+@media(max-width:767px) { :root[data-appearance=daylight-glass] .night-home .overview-heading .overview-primary { justify-content:center; } }

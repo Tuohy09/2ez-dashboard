@@ -1,4 +1,4 @@
-export function attachTerminal({ httpServer, WebSocketServer, pty, shell, permits, maxSessions = 4 }) {
+export function attachTerminal({ httpServer, WebSocketServer, pty, shell, permits, maxSessions = 4, upgradeRoutes }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16384, perMessageDeflate: false })
   const upgrade = (req, socket, head) => {
     const reject = status => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
@@ -7,7 +7,8 @@ export function attachTerminal({ httpServer, WebSocketServer, pty, shell, permit
     if (wss.clients.size >= maxSessions) return reject('429 Too Many Requests')
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws))
   }
-  httpServer.on('upgrade', upgrade)
+  if (upgradeRoutes) upgradeRoutes.set('/terminal', upgrade)
+  else httpServer.on('upgrade', upgrade)
   wss.on('connection', ws => {
     let term
     try { term = pty.spawn(shell.file, shell.args, { name: 'xterm-color', cols: 80, rows: 24, cwd: shell.cwd, env: shell.env }) }

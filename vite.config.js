@@ -6,6 +6,8 @@ export default defineConfig({
   build: { sourcemap: false },
   server: {
     proxy: {
+      '/dashboard-api': { target: process.env.DASHBOARD_PROXY_TARGET || 'http://127.0.0.1:3080', changeOrigin: false },
+      '/pc-api': { target: process.env.PC_PROXY_TARGET || 'http://127.0.0.1:3080', changeOrigin: false, ws: true },
       '/widget-api': { target: 'http://127.0.0.1:3080', changeOrigin: false },
       '/arr-api': { target: process.env.ARR_PROXY_TARGET || 'http://127.0.0.1:3080', changeOrigin: false },
       '/docker-api': { target: process.env.DOCKER_PROXY_TARGET || 'http://127.0.0.1:3080', changeOrigin: false },
@@ -15,7 +17,7 @@ export default defineConfig({
       '/stack-api': { target: 'http://127.0.0.1:3080', changeOrigin: false },
       '/sys-api':   { target: 'http://127.0.0.1:3080', changeOrigin: false },
       '/terminal':  { target: 'http://127.0.0.1:3080', changeOrigin: false, ws: true },
-      '/speedtest': { target: 'http://192.168.0.170:8083',  changeOrigin: true, rewrite: (p) => p.replace(/^\/speedtest/, '') },
+      '/speedtest': { target: 'http://127.0.0.1:3080', changeOrigin: false },
     }
   }
 })

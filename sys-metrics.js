@@ -194,18 +194,29 @@ function pushNetHistory() {
 setInterval(pushNetHistory, HISTORY_STEP).unref()
 
 // ─── Docker container sampler ────────────────────────────────────
-const dockerReq = (path) => new Promise((resolve, reject) => {
-  const req = http.request({ socketPath: DOCKER_SOCK, path, method: 'GET', timeout: 4000 }, (res) => {
-    let body = ''
-    res.on('data', c => (body += c))
-    res.on('end', () => {
-      try { resolve(JSON.parse(body)) } catch (e) { reject(e) }
+function dockerRaw(path, limit = 16 * 1024 * 1024, timeout = 4000) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ socketPath: DOCKER_SOCK, path, timeout }, res => {
+      res.on('error', reject)
+      if (res.statusCode !== 200) {
+        res.destroy()
+        return reject(new Error('Docker could not complete the request.'))
+      }
+      const chunks = []
+      let bytes = 0
+      res.on('data', chunk => {
+        bytes += chunk.length
+        if (bytes > limit) return res.destroy(new Error('Docker response is too large.'))
+        chunks.push(chunk)
+      })
+      res.on('end', () => resolve(Buffer.concat(chunks)))
     })
+    req.on('error', reject)
+    req.on('timeout', () => req.destroy(new Error('Docker timed out.')))
   })
-  req.on('error', reject)
-  req.on('timeout', () => req.destroy(new Error('docker timeout')))
-  req.end()
-})
+}
+
+const dockerReq = async path => JSON.parse(await dockerRaw(path))
 
 let containers = []
 let containerNetPrev = new Map() // id → { rx, tx, ts }
@@ -234,6 +245,7 @@ async function sampleContainers() {
   try { list = await dockerReq('/containers/json?all=1') } catch { containers = []; return }
   const now = Date.now()
   const stats = new Map()
+  const nextNetworkSample = new Map()
   const results = await Promise.all((Array.isArray(list) ? list : []).map(async (c) => {
     const name = (c.Names?.[0] || c.Id?.slice(0, 12) || 'unknown').replace(/^\//, '')
     const running = c.State === 'running'
@@ -251,7 +263,7 @@ async function sampleContainers() {
           const dt = (now - prev.ts) / 1000
           if (dt > 0) { net_rx = Math.max(0, (rx - prev.rx) / dt); net_tx = Math.max(0, (tx - prev.tx) / dt) }
         }
-        containerNetPrev.set(c.Id, { rx, tx, ts: now })
+        nextNetworkSample.set(c.Id, { rx, tx, ts: now })
       } catch { /* container vanished mid-sample */ }
     }
     stats.set(c.Id, { cpu, mem })
@@ -259,27 +271,13 @@ async function sampleContainers() {
   }))
   containers = results
   containerStats = stats
+  containerNetPrev = nextNetworkSample
 }
 
 function scheduleDockerSampler() {
   sampleContainers().catch(() => {}).finally(() => setTimeout(scheduleDockerSampler, 2000).unref())
 }
 scheduleDockerSampler()
-
-// ─── Docker management (start/stop/logs/inspect) ─────────────────
-// Raw byte stream (used for container logs).
-function dockerRaw(path) {
-  return new Promise((resolve, reject) => {
-    const req = http.request({ socketPath: DOCKER_SOCK, path, method: 'GET', timeout: 12000 }, (res) => {
-      const chunks = []
-      res.on('data', c => chunks.push(c))
-      res.on('end', () => resolve(Buffer.concat(chunks)))
-    })
-    req.on('error', reject)
-    req.on('timeout', () => req.destroy(new Error('docker timeout')))
-    req.end()
-  })
-}
 
 // Non-TTY container logs are multiplexed: 8-byte frame header
 // [stream(1) 0 0 0 size(uint32 BE)] + payload. Strip the headers; if
@@ -295,7 +293,7 @@ function demuxDockerLog(buf) {
     out += buf.slice(off + 8, off + 8 + size).toString('utf8')
     off += 8 + size
   }
-  return out
+  return out + buf.subarray(off).toString('utf8')
 }
 
 async function dockerListDetailed() {
@@ -320,7 +318,7 @@ async function dockerListDetailed() {
   })
 }
 
-function extractInspect(info) {
+export function extractInspect(info) {
   const ports = []
   const nsPorts = info.NetworkSettings?.Ports || {}
   for (const [cp, binds] of Object.entries(nsPorts)) {
@@ -337,10 +335,11 @@ function extractInspect(info) {
   return {
     ports,
     volumes,
-    env: info.Config?.Env || [],
+    // Values and command arguments can carry passwords under arbitrary names.
+    env: (info.Config?.Env || []).map(entry => entry.split('=', 1)[0]).filter(key => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)),
     networks,
     restartPolicy: info.HostConfig?.RestartPolicy?.Name || 'no',
-    command: Array.isArray(info.Config?.Cmd) ? info.Config.Cmd.join(' ') : (info.Config?.Cmd || ''),
+    command: info.Path || '',
     created: info.Created,
   }
 }
@@ -412,9 +411,17 @@ function formatUptime(sec) {
 }
 
 let filesystemCache = null, filesystemAt = 0, filesystemPending = null
+let filesystemRevision = 0
 async function readFilesystems() {
   if (filesystemCache && Date.now() - filesystemAt < 10000) return filesystemCache
-  if (!filesystemPending) filesystemPending = collectFilesystems().then(rows => { filesystemCache = rows; filesystemAt = Date.now(); return rows }).finally(() => { filesystemPending = null })
+  if (!filesystemPending) {
+    const version = filesystemRevision
+    const request = collectFilesystems().then(rows => {
+      if (version === filesystemRevision) { filesystemCache = rows; filesystemAt = Date.now() }
+      return rows
+    }).finally(() => { if (filesystemPending === request) filesystemPending = null })
+    filesystemPending = request
+  }
   return filesystemPending
 }
 async function collectFilesystems() {
@@ -494,13 +501,13 @@ function readProcesses() {
     const uidM = statusTxt && statusTxt.match(/^Uid:\s+(\d+)/m)
     if (uidM) username = uname[uidM[1]] || uidM[1]
 
-    const cmdRaw = readSafe(`${PROC}/${pid}/cmdline`)
-    const cmdline = cmdRaw ? cmdRaw.split('\0').filter(Boolean) : [comm]
+    let executable = comm
+    try { executable = fs.readlinkSync(`${PROC}/${pid}/exe`) } catch { /* kernel thread or restricted process */ }
 
     list.push({
       pid: num(pid), name: comm, username,
       cpu_percent: cpu, memory_percent: memPct,
-      num_threads: numThreads, status, cmdline: cmdline.length ? cmdline : [comm],
+      num_threads: numThreads, status, cmdline: [executable],
     })
   }
   prevProc = { ts: Date.now(), totalJiffies, pids }
@@ -549,6 +556,7 @@ function systemInfo() {
 
 // ─── Router ──────────────────────────────────────────────────────
 const router = express.Router()
+router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next() })
 const send = (res, fn) => {
   try { res.json(fn()) }
   catch (e) { res.status(500).json({ error: e.message }) }
@@ -642,7 +650,7 @@ router.param('id', (req, res, next, id) => {
 router.get('/docker/containers', (_req, res) => sendAsync(res, dockerListDetailed))
 
 router.get('/docker/:id/logs', (req, res) => sendAsync(res, async () => {
-  const buf = await dockerRaw(`/containers/${req.params.id}/logs?stdout=1&stderr=1&tail=200&timestamps=0`)
+  const buf = await dockerRaw(`/containers/${req.params.id}/logs?stdout=1&stderr=1&tail=200&timestamps=0`, 2 * 1024 * 1024, 12000)
   return { logs: demuxDockerLog(buf) }
 }))
 
@@ -656,5 +664,11 @@ router.all('/docker/:id{/:action}', (req, res, next) => {
   if (['GET', 'HEAD'].includes(req.method)) return next()
   res.status(410).json({ error: 'Use the protected Docker manager API.' })
 })
+
+export function clearMetricsCache() {
+  filesystemRevision++
+  filesystemCache = null; filesystemAt = 0; filesystemPending = null
+  processCache = null; processAt = 0; userMapAt = 0
+}
 
 export default router

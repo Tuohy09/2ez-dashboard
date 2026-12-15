@@ -1,16 +1,16 @@
-# React + Vite
+# 2ez Dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A private homelab dashboard for host metrics, Docker and Compose management, media services, file browsing, and terminal access. React renders the interface. The Node service reads host metrics and forwards requests to configured integrations.
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Use Node 22.12 or newer and install the locked dependencies with `npm ci`. The backend needs Linux host interfaces for system monitoring. Each integration has its own configuration.
 
-## React Compiler
+- `npm run dev` starts the Vite development server. For live data, run the backend separately and include the Vite origin in `DASHBOARD_ORIGINS`.
+- `npm run build` produces the frontend in `dist/`.
+- `npm start` serves the build and the dashboard APIs on loopback, port 3080 by default.
+- `npm test` runs the Node regression suite. `npm run lint` checks the source.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Operations
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The dashboard grants administrators access to Docker and a host shell. Review the private reverse proxy, tailnet access policy, and integration configuration before deployment. [Service operations](docs/service-operations.md) covers these settings, deployment, and health checks.

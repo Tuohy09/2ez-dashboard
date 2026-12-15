@@ -1,0 +1,13 @@
+2ez Dashboard — applied branding, 2026-10-22
+
+Approved artwork: 2ez-dashboard-daylight-glass-logo-v3.png
+Live: https://2ez.dinosaur-banana.ts.net
+
+Applied to sidebar and Settings, browser tab favicons (32/48px), Apple touch icon (180px), manifest icons (192/512px), root favicon compatibility files and public/logo.png. Icon URLs are versioned. The former React effect that replaced the favicon is removed. Refresh includes the manifest and icon inventory.
+
+Passed: ESLint, production Vite and Docker builds, refresh unit/browser checks, Daylight Glass browser suite, live icon decoding/dimensions/MIME, manifest parsing, Settings/sidebar display, navigation and responsive overflow checks.
+
+Deployed image: sha256:f169b6dfd7725ecc01c651964d23143e970ca522a669f2febb253353c03bf8a4
+Rollback: 2ez-dashboard-rollback:20261022-before-logo
+
+No physical iPhone was used. Existing Home Screen installations may need re-adding to update installed branding. Previous artwork is retained as previous-dashboard-logo.png.

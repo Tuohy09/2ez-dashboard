@@ -86,3 +86,22 @@ test('merges incremental updates without losing fields and removes deleted entri
   assert.equal(modern('v5.2.3'), true)
   assert.equal(modern('v4.6.0'), false)
 })
+
+test('preferences expose only dashboard fields and checked writes reach the upstream', async t => {
+  const calls = []
+  const request = await fixture(t, async (url, options) => {
+    if (url.endsWith('/auth/login')) return new Response(null, { headers: { 'set-cookie': 'SID=session' } })
+    calls.push({ url, body: options.body })
+    return Response.json({ save_path: '/downloads', dht: true, dl_limit: 2048, unlisted: 'private' })
+  })
+  assert.deepEqual(await (await request('app/preferences')).json(), { save_path: '/downloads', dht: true, dl_limit: 2048 })
+  const post = (data, path = 'app/setPreferences') => request(path, {
+    method: 'POST', headers: { 'X-2ez-qbt': '1', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ json: JSON.stringify(data) }),
+  })
+  for (const data of [{ unlisted: 'value' }, { dht: 'yes' }, [], { save_path: {} }]) assert.equal((await post(data)).status, 400)
+  assert.equal((await post({ dht: true }, 'app/setPreferences?extra=1')).status, 400)
+  assert.equal(calls.length, 1)
+  assert.equal((await post({ dht: false, alt_dl_limit: 2048 })).status, 200)
+  assert.deepEqual(JSON.parse(new URLSearchParams(calls[1].body).get('json')), { dht: false, alt_dl_limit: 2048 })
+})

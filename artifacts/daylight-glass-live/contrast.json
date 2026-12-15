@@ -1,0 +1,75 @@
+{
+  "method": "WCAG sRGB ratios using rendered background pixels sampled away from text and borders; representative roles, not every possible state.",
+  "checks": [
+    {
+      "role": "supporting text on glass",
+      "text": "#bdc9df",
+      "position": [
+        700,
+        300
+      ],
+      "background": [
+        29,
+        40,
+        58
+      ],
+      "ratio": 8.88
+    },
+    {
+      "role": "primary text on glass",
+      "text": "#f3f6ff",
+      "position": [
+        700,
+        300
+      ],
+      "background": [
+        29,
+        40,
+        58
+      ],
+      "ratio": 13.72
+    },
+    {
+      "role": "selected navigation text",
+      "text": "#c6d7ff",
+      "position": [
+        180,
+        154
+      ],
+      "background": [
+        44,
+        59,
+        91
+      ],
+      "ratio": 7.73
+    },
+    {
+      "role": "primary button ink",
+      "text": "#101b32",
+      "position": [
+        1400,
+        175
+      ],
+      "background": [
+        139,
+        170,
+        255
+      ],
+      "ratio": 7.59
+    },
+    {
+      "role": "supporting text on canvas",
+      "text": "#bdc9df",
+      "position": [
+        1100,
+        120
+      ],
+      "background": [
+        32,
+        42,
+        64
+      ],
+      "ratio": 8.58
+    }
+  ]
+}
