@@ -4,6 +4,7 @@ import TWOEZ_CSS from "./2ez.css?raw";
 import NIGHT_ROOM_CSS from "./night-room.css?raw";
 import "./daylight-glass.css";
 import INTERACTION_CSS from "./ui/interactions.css?raw";
+import ServiceLink from "./ui/ServiceLink";
 import useDialog from "./ui/useDialog";
 import Screen from "./ui/Screen";
 import RefreshButton from "./ui/RefreshButton";
@@ -28,33 +29,34 @@ const SYS_API       = "/sys-api";
 const POLL_INTERVAL = 2000;
 
 // ─── SERVICES REGISTRY ───────────────────────────────────────────
+const LAN_HOST = "192.168.1.170";
 const SVC = {
   "pc-command-centre": { id: "pc-command-centre", name: "PC Command Centre", url: "https://2ez.dinosaur-banana.ts.net:8443", abbr: "PC", col: "#3B82F6", desc: "PC controls & monitoring" },
-  audiomuse:   { id: "audiomuse",   name: "AudioMuse AI",   url: "https://2ez.dinosaur-banana.ts.net:8001",        abbr: "AM", col: "#A855F7", desc: "Music analysis & playlists" },
-  lrcgen:      { id: "lrcgen",      name: "ezlrc",          url: "https://2ez.dinosaur-banana.ts.net/ezlrc/",     abbr: "EL", col: "#F59E0B", desc: "Synced lyrics generator"    },
-  notifiarr:   { id: "notifiarr",   name: "Notifiarr",      url: "http://2ez.dinosaur-banana.ts.net:5454",        abbr: "NF", col: "#EC4899", desc: "Notifications & integrations" },
-  upsnap:      { id: "upsnap",      name: "UpSnap",         url: "http://2ez.dinosaur-banana.ts.net:8090",        abbr: "UP", col: "#22D3A7", desc: "Wake-on-LAN devices"       },
-  cronicle:    { id: "cronicle",    name: "Cronicle",       url: "http://2ez.dinosaur-banana.ts.net:3012",        abbr: "CR", col: "#3B82F6", desc: "Scheduled jobs"            },
-  sonarr:      { id: "sonarr",      name: "Sonarr",         url: "https://2ez.dinosaur-banana.ts.net/sonarr",    abbr: "SN", col: "#3B82F6", desc: "TV show management"   },
-  radarr:      { id: "radarr",      name: "Radarr",         url: "https://2ez.dinosaur-banana.ts.net/radarr",    abbr: "RD", col: "#EF4444", desc: "Movie management"       },
-  prowlarr:    { id: "prowlarr",    name: "Prowlarr",       url: "https://2ez.dinosaur-banana.ts.net/prowlarr",  abbr: "PW", col: "#F97316", desc: "Indexer manager"        },
-  bazarr:      { id: "bazarr",      name: "Bazarr",         url: "https://2ez.dinosaur-banana.ts.net/bazarr",    abbr: "BZ", col: "#14B8A6", desc: "Subtitle management"    },
-  seerr:       { id: "seerr",       name: "Seerr",          url: "https://2ez.dinosaur-banana.ts.net:5056",      abbr: "SE", col: "#6366F1", desc: "Media requests"         },
+  audiomuse:   { id: "audiomuse",   name: "AudioMuse AI",   url: "https://2ez.dinosaur-banana.ts.net:8001", localUrl: `http://${LAN_HOST}:8000`, abbr: "AM", col: "#A855F7", desc: "Music analysis & playlists" },
+  lrcgen:      { id: "lrcgen",      name: "ezlrc",          url: "https://2ez.dinosaur-banana.ts.net/ezlrc/", localUrl: `http://${LAN_HOST}:7999`, abbr: "EL", col: "#F59E0B", desc: "Synced lyrics generator"    },
+  notifiarr:   { id: "notifiarr",   name: "Notifiarr",      url: "http://2ez.dinosaur-banana.ts.net:5454", localUrl: `http://${LAN_HOST}:5454`, abbr: "NF", col: "#EC4899", desc: "Notifications & integrations" },
+  upsnap:      { id: "upsnap",      name: "UpSnap",         url: "http://2ez.dinosaur-banana.ts.net:8090", localUrl: `http://${LAN_HOST}:8090`, abbr: "UP", col: "#22D3A7", desc: "Wake-on-LAN devices"       },
+  cronicle:    { id: "cronicle",    name: "Cronicle",       url: "http://2ez.dinosaur-banana.ts.net:3012", localUrl: `http://${LAN_HOST}:3012`, abbr: "CR", col: "#3B82F6", desc: "Scheduled jobs"            },
+  sonarr:      { id: "sonarr",      name: "Sonarr",         url: "https://2ez.dinosaur-banana.ts.net/sonarr", localUrl: `http://${LAN_HOST}:8989/sonarr`, abbr: "SN", col: "#3B82F6", desc: "TV show management"   },
+  radarr:      { id: "radarr",      name: "Radarr",         url: "https://2ez.dinosaur-banana.ts.net/radarr", localUrl: `http://${LAN_HOST}:7878/radarr`, abbr: "RD", col: "#EF4444", desc: "Movie management"       },
+  prowlarr:    { id: "prowlarr",    name: "Prowlarr",       url: "https://2ez.dinosaur-banana.ts.net/prowlarr", localUrl: `http://${LAN_HOST}:9696/prowlarr`, abbr: "PW", col: "#F97316", desc: "Indexer manager"        },
+  bazarr:      { id: "bazarr",      name: "Bazarr",         url: "https://2ez.dinosaur-banana.ts.net/bazarr", localUrl: `http://${LAN_HOST}:6767/bazarr/`, abbr: "BZ", col: "#14B8A6", desc: "Subtitle management"    },
+  seerr:       { id: "seerr",       name: "Seerr",          url: "https://2ez.dinosaur-banana.ts.net:5056", localUrl: `http://${LAN_HOST}:5055`, abbr: "SE", col: "#6366F1", desc: "Media requests"         },
   nextcloud:   { id: "nextcloud",   name: "Nextcloud",      url: "https://2ez.dinosaur-banana.ts.net:8444",      abbr: "NC", col: "#0082C9", desc: "File sync & share"      },
-  immich:      { id: "immich",      name: "Immich",         url: "http://2ez.dinosaur-banana.ts.net:2283",       abbr: "IC", col: "#F59E0B", desc: "Photo management"       },
-  cockpit:     { id: "cockpit",     name: "Cockpit",        url: "https://2ez.dinosaur-banana.ts.net:9091",      abbr: "CP", col: "#EF4444", desc: "System management"      },
-  dockge:      { id: "dockge",      name: "Dockge",         url: "https://2ez.dinosaur-banana.ts.net:5002",      abbr: "DK", col: "#22D3A7", desc: "Container management"   },
-  filebrowser: { id: "filebrowser", name: "File Browser",   url: "https://2ez.dinosaur-banana.ts.net:8084",      abbr: "FB", col: "#8B5CF6", desc: "Web file manager"       },
-  slskd:       { id: "slskd",       name: "SLSKD",          url: "https://2ez.dinosaur-banana.ts.net:5031",      abbr: "SL", col: "#EC4899", desc: "Soulseek daemon"        },
-  beetsflask:  { id: "beetsflask",  name: "Beets-Flask",    url: "https://2ez.dinosaur-banana.ts.net:5086",      abbr: "BT", col: "#10B981", desc: "Music tagger"           },
-  lrcget:      { id: "lrcget",      name: "LRCGET",         url: "http://100.107.207.57:5800",                   abbr: "LR", col: "#F59E0B", desc: "Lyrics fetcher"         },
-  jellyfin:    { id: "jellyfin",    name: "Jellyfin",       url: "https://2ez.dinosaur-banana.ts.net/jellyfin",  abbr: "JF", col: "#00A4DC", desc: "Media server"           },
-  navidrome:   { id: "navidrome",   name: "Navidrome",      url: "https://2ez.dinosaur-banana.ts.net/navidrome", abbr: "NV", col: "#F97316", desc: "Music server"           },
-  qbt:         { id: "qbt",         name: "qBittorrent",    url: "https://2ez.dinosaur-banana.ts.net:8081",      abbr: "QB", col: "#2979FF", desc: "Torrent client"         },
-  unmanic:     { id: "unmanic",     name: "Unmanic",        url: "https://2ez.dinosaur-banana.ts.net/unmanic",   abbr: "UM", col: "#FF6D00", desc: "Media transcoder"       },
-  speedtest:   { id: "speedtest",   name: "Speedtest",      url: "http://2ez.dinosaur-banana.ts.net:8083",       abbr: "ST", col: "#22D3A7", desc: "Speed history"          },
-  uptimekuma:  { id: "uptimekuma",  name: "Uptime Kuma",    url: "http://100.107.207.57:3001",                   abbr: "UK", col: "#5CDD8B", desc: "Service monitoring"     },
-  wud:         { id: "wud",         name: "What's Up Docker", url: "http://192.168.0.170:3002/",                 abbr: "WD", col: "#2496ED", desc: "Docker update monitor"  },
+  immich:      { id: "immich",      name: "Immich",         url: "http://2ez.dinosaur-banana.ts.net:2283", localUrl: `http://${LAN_HOST}:2283`, abbr: "IC", col: "#F59E0B", desc: "Photo management"       },
+  cockpit:     { id: "cockpit",     name: "Cockpit",        url: "https://2ez.dinosaur-banana.ts.net:9091", localUrl: `https://${LAN_HOST}:9090`, abbr: "CP", col: "#EF4444", desc: "System management"      },
+  dockge:      { id: "dockge",      name: "Dockge",         url: "https://2ez.dinosaur-banana.ts.net:5002", localUrl: `http://${LAN_HOST}:5001`, abbr: "DK", col: "#22D3A7", desc: "Container management"   },
+  filebrowser: { id: "filebrowser", name: "File Browser",   url: "https://2ez.dinosaur-banana.ts.net:8084", localUrl: `http://${LAN_HOST}:8082`, abbr: "FB", col: "#8B5CF6", desc: "Web file manager"       },
+  slskd:       { id: "slskd",       name: "SLSKD",          url: "https://2ez.dinosaur-banana.ts.net:5031", localUrl: `http://${LAN_HOST}:5030`, abbr: "SL", col: "#EC4899", desc: "Soulseek daemon"        },
+  beetsflask:  { id: "beetsflask",  name: "Beets-Flask",    url: "https://2ez.dinosaur-banana.ts.net:5086", localUrl: `http://${LAN_HOST}:5085`, abbr: "BT", col: "#10B981", desc: "Music tagger"           },
+  lrcget:      { id: "lrcget",      name: "LRCGET",         url: "http://100.107.207.57:5800", localUrl: `http://${LAN_HOST}:5800`, abbr: "LR", col: "#F59E0B", desc: "Lyrics fetcher"         },
+  jellyfin:    { id: "jellyfin",    name: "Jellyfin",       url: "https://2ez.dinosaur-banana.ts.net/jellyfin", localUrl: `http://${LAN_HOST}:8096/jellyfin`, abbr: "JF", col: "#00A4DC", desc: "Media server"           },
+  navidrome:   { id: "navidrome",   name: "Navidrome",      url: "https://2ez.dinosaur-banana.ts.net/navidrome", localUrl: `http://${LAN_HOST}:4533/navidrome`, abbr: "NV", col: "#F97316", desc: "Music server"           },
+  qbt:         { id: "qbt",         name: "qBittorrent",    url: "https://2ez.dinosaur-banana.ts.net:8081", localUrl: `http://${LAN_HOST}:8080`, abbr: "QB", col: "#2979FF", desc: "Torrent client"         },
+  unmanic:     { id: "unmanic",     name: "Unmanic",        url: "https://2ez.dinosaur-banana.ts.net/unmanic", localUrl: `http://${LAN_HOST}:8888/unmanic`, abbr: "UM", col: "#FF6D00", desc: "Media transcoder"       },
+  speedtest:   { id: "speedtest",   name: "Speedtest",      url: "http://2ez.dinosaur-banana.ts.net:8083", localUrl: `http://${LAN_HOST}:8083`, abbr: "ST", col: "#22D3A7", desc: "Speed history"          },
+  uptimekuma:  { id: "uptimekuma",  name: "Uptime Kuma",    url: "http://100.107.207.57:3001", localUrl: `http://${LAN_HOST}:3001`, abbr: "UK", col: "#5CDD8B", desc: "Service monitoring"     },
+  wud:         { id: "wud",         name: "What's Up Docker", url: "http://192.168.0.170:3002/", tailscaleUrl: "https://2ez.dinosaur-banana.ts.net:3002",                 abbr: "WD", col: "#2496ED", desc: "Docker update monitor"  },
 };
 
 // ─── SERVICE SEARCH INDEX ────────────────────────────────────────
@@ -1523,7 +1525,7 @@ function DataProvider({ children }) {
 function SvcCard({ id }) {
   const s = SVC[id];
   return (
-    <a href={s.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, s.id)} className={`svc-card${appMounted ? "" : " fade-in"}`}>
+    <ServiceLink service={s} onOpen={openService} onVisit={recordServiceClick} className={`svc-card${appMounted ? "" : " fade-in"}`}>
       <div className="svc-icon" style={{ background: s.col + "22", border: `1px solid ${s.col}44` }}>
         <SvcIcon id={s.id} color={s.col} />
       </div>
@@ -1531,7 +1533,7 @@ function SvcCard({ id }) {
         <div className="svc-name">{s.name}</div>
         <div className="svc-desc">{s.desc}</div>
       </div>
-    </a>
+    </ServiceLink>
   );
 }
 
@@ -1557,7 +1559,7 @@ function JellyfinWidget() {
   const nowPlaying   = sessArr.filter(s => s.NowPlayingItem);
 
   return (
-    <a data-sort-id={s.id} href={s.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, s.id)} className={`live-svc-card${status === "ready" && activeStreams > 0 ? " has-media-playing" : ""}${appMounted ? "" : " fade-in"}`}>
+    <ServiceLink data-sort-id={s.id} service={s} onOpen={openService} onVisit={recordServiceClick} className={`live-svc-card${status === "ready" && activeStreams > 0 ? " has-media-playing" : ""}${appMounted ? "" : " fade-in"}`}>
       <div className="live-svc-top">
         <div className="svc-icon" style={{ background: s.col + "22", border: `1px solid ${s.col}44` }}>
           <SvcIcon id={s.id} color={s.col} />
@@ -1602,7 +1604,7 @@ function JellyfinWidget() {
         </div>
       )}
       <ServiceFeedback status={status} name={s.name} empty={activeStreams === 0 ? "Nothing playing right now. Open Jellyfin to choose something." : null} />
-    </a>
+    </ServiceLink>
   );
 }
 
@@ -1617,7 +1619,7 @@ function QBittorrentWidget() {
   const activeTorrents = Array.isArray(torrents) ? torrents : [];
 
   return (
-    <a data-sort-id={s.id} href={s.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, s.id)} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
+    <ServiceLink data-sort-id={s.id} service={s} onOpen={openService} onVisit={recordServiceClick} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
       <div className="live-svc-top">
         <div className="svc-icon" style={{ background: s.col + "22", border: `1px solid ${s.col}44` }}>
           <SvcIcon id={s.id} color={s.col} />
@@ -1663,7 +1665,7 @@ function QBittorrentWidget() {
       )}
 
       <ServiceFeedback status={status} name={s.name} empty={activeTorrents.length === 0 ? "No active transfers. Open qBittorrent to manage your downloads." : null} />
-    </a>
+    </ServiceLink>
   );
 }
 
@@ -1679,7 +1681,7 @@ function NavidromeWidget() {
   const recent  = Array.isArray(recentAlbums) ? recentAlbums : [];
 
   return (
-    <a data-sort-id={s.id} href={s.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, s.id)} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
+    <ServiceLink data-sort-id={s.id} service={s} onOpen={openService} onVisit={recordServiceClick} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
       <div className="live-svc-top">
         <div className="svc-icon" style={{ background: s.col + "22", border: `1px solid ${s.col}44` }}>
           <SvcIcon id={s.id} color={s.col} />
@@ -1727,7 +1729,7 @@ function NavidromeWidget() {
         </div>
       )}
       <ServiceFeedback status={status} name={s.name} empty={playing.length === 0 ? "Nothing playing right now. Open Navidrome to listen." : null} />
-    </a>
+    </ServiceLink>
   );
 }
 
@@ -1753,7 +1755,7 @@ function UnmanicWidget() {
   const encSpeed      = parseEncSpeed(activeWorker?.worker_log_tail);
 
   return (
-    <a data-sort-id={s.id} href={s.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, s.id)} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
+    <ServiceLink data-sort-id={s.id} service={s} onOpen={openService} onVisit={recordServiceClick} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
       <div className="live-svc-top">
         <div className="svc-icon" style={{ background: s.col + "22", border: `1px solid ${s.col}44` }}>
           <SvcIcon id={s.id} color={s.col} />
@@ -1795,7 +1797,7 @@ function UnmanicWidget() {
         </div>
       )}
       <ServiceFeedback status={status} name={s.name} empty={pendingCount === 0 && !activeWorker ? "No files waiting. The encoding queue is clear." : null} />
-    </a>
+    </ServiceLink>
   );
 }
 
@@ -1808,7 +1810,7 @@ function SpeedtestWidget() {
   const { speedtest: { result } } = useData();
 
   return (
-    <a data-sort-id={s.id} href={s.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, s.id)} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
+    <ServiceLink data-sort-id={s.id} service={s} onOpen={openService} onVisit={recordServiceClick} className={`live-svc-card${appMounted ? "" : " fade-in"}`}>
       <div className="live-svc-top">
         <div className="svc-icon" style={{ background: s.col + "22", border: `1px solid ${s.col}44` }}>
           <SvcIcon id={s.id} color={s.col} />
@@ -1860,7 +1862,7 @@ function SpeedtestWidget() {
         </div>
       )}
       <ServiceFeedback status={status} name={s.name} empty={!result ? "No speed test results yet. Open Speedtest to run a test." : null} />
-    </a>
+    </ServiceLink>
   );
 }
 
@@ -3954,11 +3956,11 @@ function ServiceDirectory({ groups, query }) {
     {group.ids.map(id => {
       const service = SVC[id];
       const container = metricStatus.containers === "ready" ? docker?.find(item => item.name.toLowerCase() === id) : null;
-      return <a key={id} data-sort-id={id} className="directory-row svc-card" href={service.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, id)}>
+      return <ServiceLink key={id} data-sort-id={id} className="directory-row svc-card" service={service} onOpen={openService} onVisit={recordServiceClick}>
         <span className="directory-glyph"><SvcIcon id={id} color="currentColor" /></span>
         <span className="directory-copy"><strong>{service.name}</strong><span>{service.desc}</span></span>
         <span className={`directory-state ${container?.status === "running" ? "running" : ""}`}>{container?.status || "Open"}</span><span className="directory-arrow" aria-hidden="true">↗</span>
-      </a>;
+      </ServiceLink>;
     })}
   </section>)}</div>;
 }
@@ -4413,7 +4415,7 @@ function ServiceMiniCard({ id, subtitle, badge }) {
   const s = SVC[id];
   if (!s) return null;
   return (
-    <a href={s.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, s.id)} className="home-mini-card">
+    <ServiceLink service={s} onOpen={openService} onVisit={recordServiceClick} className="home-mini-card">
       <div className="svc-icon home-mini-icon" style={{ background: s.col + "22", border: `1px solid ${s.col}44` }}>
         <SvcIcon id={s.id} color={s.col} size={18} />
       </div>
@@ -4424,7 +4426,7 @@ function ServiceMiniCard({ id, subtitle, badge }) {
       {badge != null && (
         <span className="home-mini-badge" style={{ color: s.col, background: s.col + "18", border: `1px solid ${s.col}33` }}>{badge}</span>
       )}
-    </a>
+    </ServiceLink>
   );
 }
 
@@ -4561,12 +4563,12 @@ function HomeServices({ title, serviceIds, onNavigate }) {
             const service = SVC[id];
             const container = docker?.find(item => item.name.toLowerCase() === (id === "qbt" ? "qbittorrent" : id));
             const status = metricStatus.containers === "ready" && container ? container.status : null;
-            return <a key={id} className="overview-service" href={service.url} target="_blank" rel="noopener noreferrer" onClick={event => openService(event, id)}>
+            return <ServiceLink key={id} className="overview-service" service={service} onOpen={openService} onVisit={recordServiceClick}>
               <span className="overview-service-icon"><SvcIcon id={id} size={20} color="currentColor" /></span>
               <span className="overview-service-copy"><strong>{service.name}</strong><span>{service.desc}</span></span>
               <span className="service-memory daylight-only">{metricStatus.containers === "ready" && container && Number.isFinite(container.mem) ? fmt.bytes(container.mem) : "—"}</span>
               <span className={`service-state ${status === "running" ? "running" : status ? "stopped" : ""}`}>{status || (metricStatus.containers === "error" || metricStatus.containers === "denied" ? "Status unavailable" : "Open service")}</span><span className="service-arrow" aria-hidden="true">↗</span>
-            </a>;
+            </ServiceLink>;
           })}
         </div>
         {!matches.length && <div className="night-service-empty"><p>{favourites.length ? `No services match “${serviceQuery}”.` : "No favourite services selected. Choose them in this block’s settings."}</p>{serviceQuery && <button className="overview-text-button" onClick={() => setServiceQuery("")}>Clear search</button>}</div>}

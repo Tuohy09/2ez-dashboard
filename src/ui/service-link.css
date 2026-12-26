@@ -1,0 +1,44 @@
+a[data-service], a[data-service] * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+dialog.service-menu {
+  position: fixed;
+  inset: clamp(8px, var(--y), 100dvh - 260px) auto auto clamp(8px, var(--x), 100vw - 328px);
+  box-sizing: border-box;
+  width: min(320px, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: 8px;
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  font: 600 14px var(--font);
+}
+.service-menu::backdrop { background: rgb(0 0 0 / 20%); }
+.service-menu :is(strong, a, span, button) {
+  display: block;
+  padding: 12px;
+  border-radius: 8px;
+}
+.service-menu a, .service-menu button {
+  color: inherit;
+  text-decoration: none;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+}
+.service-menu button { width: 100%; }
+.service-menu :is(a, button):is(:hover, :focus-visible) { background: var(--card-border); }
+.service-menu span, .service-menu small { color: var(--text-dim); }
+.service-menu small { display: block; margin-top: 4px; font: 12px var(--mono); overflow-wrap: anywhere; }
+@media (pointer: coarse), (max-width: 600px) {
+  dialog.service-menu {
+    inset: auto 0 max(12px, env(safe-area-inset-bottom)) 0;
+    margin-inline: auto;
+    width: min(400px, 100vw - 24px);
+  }
+}
